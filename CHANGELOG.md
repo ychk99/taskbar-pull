@@ -2,6 +2,18 @@
 
 All notable changes to Taskbar Pull. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.0.1 - 2026-12-13
+
+### Fixed
+- Maximized windows now open maximized on the screen you picked and come back there after you
+  minimize and reopen them or restore them down. Some apps (Claude, Discord, Visual Studio Code and
+  others) used to bring them back to the screen they came from.
+- When an app asks for a PIN or password before it opens (an app lock, for example), clicking into
+  that prompt no longer cancels the move: Taskbar Pull waits while you unlock the app, then brings
+  it to the screen you picked.
+- The log no longer reports a failed move for maximized windows that reach a few pixels past the
+  edges of the screen.
+
 ## 1.0.0 - 2026-11-02
 
 First public release (release candidate prepared 1 Nov 2026).

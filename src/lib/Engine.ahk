@@ -3,14 +3,19 @@
 ;
 ; Clicking a window's button on a taskbar brings that window to the screen whose taskbar was
 ; clicked: minimized windows, background windows, the already-active toggle, combined-button
-; thumbnails and Alt+click directly on a thumbnail. Maximized windows stay maximized, normal
-; windows keep a proportional size across DPI and end up fully on the screen.
+; thumbnails and Alt+click directly on a thumbnail. Maximized windows are maximized on the new
+; screen, with their restore position there too; normal windows keep a proportional size across
+; DPI and end up fully on the screen. A request is kept while another app's prompt (an unlock
+; prompt, for example) that came forward after the click is in use.
 ; Game guard: no key (mask key or Esc) is ever sent while the foreground window is full-screen
 ; or belongs to a listed game (exe name or path fragment).
 
 global Armed := 0, Mask := 0, LastFg := 0, EngineOn := false
 global ShellClasses := Map(), ShellExes := Map()
 global WinEventCb := 0, Hooks := []
+; another app's prompt in front during a request (an unlock prompt, for example): the request is kept
+; until PromptMs after the last click or key in it; once it closes, its window has PromptGoneMs to come forward
+global PromptMs := 30000, PromptGoneMs := 5000
 
 EngineInit() {
     for c in ["Shell_TrayWnd", "Shell_SecondaryTrayWnd", "TaskListThumbnailWnd", "XamlExplorerHostIslandWindow"
@@ -86,20 +91,23 @@ ScreenList() {
 
 ; ---------------------------------------------------------------- click
 OnClick() {
-    global Armed
     PM()
     pt := Buffer(8, 0)
     DllCall("GetCursorPos", "ptr", pt)
-    x := NumGet(pt, 0, "int"), y := NumGet(pt, 4, "int")
-    alt := AltDown()
     hw := DllCall("WindowFromPoint", "int64", NumGet(pt, 0, "int64"), "ptr")
-    root := hw ? DllCall("GetAncestor", "ptr", hw, "uint", 2, "ptr") : 0
+    ClickAt(NumGet(pt, 0, "int"), NumGet(pt, 4, "int"), hw ? DllCall("GetAncestor", "ptr", hw, "uint", 2, "ptr") : 0, AltDown())
+}
+
+; a click at (x, y) on the top-level window root (from OnClick; the code-only tests call it directly)
+ClickAt(x, y, root, alt) {
+    global Armed
+    PM()
     cls := WinCls(root)
     zone := ClickZone(root, cls)
     if (zone = "") {
         if alt
             Log("pass", Format("Alt+click at ({},{}) on [{}] outside the taskbar: passed through, nothing done", x, y, cls))
-        if IsObject(Armed)
+        if (IsObject(Armed) && !KeepForPrompt(root, x, y, cls))
             Disarm(Format("click at ({},{}) on [{}], not the taskbar or its flyout", x, y, cls))
         return
     }
@@ -134,7 +142,8 @@ Arm(kind, x, y, mon, cls) {
     fg := DllCall("GetForegroundWindow", "ptr")
     before := IsRealWin(fg) ? fg : (DllCall("IsWindow", "ptr", LastFg) ? LastFg : 0)
     Armed := {kind: kind, x: x, y: y, mon: mon, t0: A_TickCount, until: A_TickCount + S.ArmMs, before: before
-        , beforeMon: before ? MonOfWin(before) : 0, beforeIconic: before ? IsIconic(before) : 0, done: false, pending: 0}
+        , beforeMon: before ? MonOfWin(before) : 0, beforeIconic: before ? IsIconic(before) : 0, done: false, pending: 0
+        , prompt: 0, promptInput: 0, promptGone: 0, prompts0: PromptWindows()}
     Log("trigger", Format("{} click at ({},{}) on [{}] -> target screen {} | active window: {}"
         , kind, x, y, cls, MonDesc(mon), before ? WinDesc(before) " on " MonName(Armed.beforeMon) : "none"))
     SetTimer(ArmTick, 100)
@@ -142,10 +151,54 @@ Arm(kind, x, y, mon, cls) {
 
 ArmTick() {
     global Armed
-    if !IsObject(Armed)
+    if !IsObject(Armed) {
         SetTimer(ArmTick, 0)
-    else if (!Armed.done && A_TickCount > Armed.until)
-        Disarm("no window came forward within " Round(S.ArmMs / 1000, 1) " s")
+        return
+    }
+    if Armed.done
+        return
+    if Armed.prompt
+        PromptTick(Armed)
+    if (A_TickCount > Armed.until)
+        Disarm(Armed.prompt ? "the other app's prompt was not used for " Round(PromptMs / 1000) " s"
+            : Armed.promptGone ? "no window came forward within " Round(PromptGoneMs / 1000) " s after the other app's prompt closed"
+            : "no window came forward within " Round(S.ArmMs / 1000, 1) " s")
+}
+
+; A click in another app's prompt (an unlock prompt, for example) that came forward after the request
+; started (it came to the foreground, or it was not there yet when the taskbar was clicked) keeps the request.
+KeepForPrompt(root, x, y, cls) {
+    global Armed
+    p := Armed.prompt
+    if !(root && (root = p || (IsUnlockPrompt(root) && ((p && PidOf(root) = PidOf(p)) || !Armed.prompts0.Has(root)))))
+        return false
+    Armed.prompt := root, Armed.promptInput := LastInputTick(), Armed.promptGone := 0
+    Armed.until := Max(Armed.until, A_TickCount + PromptMs)
+    Log("armed", Format("click at ({},{}) in another app's prompt [{}] that came forward after the request started: request kept", x, y, cls))
+    return true
+}
+
+; While another app's prompt is in front (an unlock prompt, for example), each click (ClickAt) or key
+; in it keeps the request for PromptMs; once it closes, its app's window has PromptGoneMs to come forward.
+PromptTick(a) {
+    p := a.prompt
+    if !(DllCall("IsWindow", "ptr", p) && DllCall("IsWindowVisible", "ptr", p)) {
+        a.prompt := 0, a.promptGone := A_TickCount
+        a.until := Min(a.until, A_TickCount + PromptGoneMs)
+        Log("armed", "the other app's prompt closed: its window has " Round(PromptGoneMs / 1000) " s to come forward")
+        return
+    }
+    if (DllCall("GetForegroundWindow", "ptr") = p) {
+        t := LastInputTick()        ; a key (or a click) since the last check went to the prompt
+        if (t != a.promptInput)
+            a.promptInput := t, a.until := Max(a.until, A_TickCount + PromptMs)
+    }
+}
+
+LastInputTick() {
+    lii := Buffer(8, 0), NumPut("uint", 8, lii)
+    DllCall("GetLastInputInfo", "ptr", lii)
+    return NumGet(lii, 4, "uint")
 }
 
 Disarm(reason := "") {
@@ -286,6 +339,14 @@ OnWinEvent(hHook, event, hwnd, idObject, idChild, thread, time) {
             return
         }
         if !real {
+            if IsUnlockPrompt(hwnd) {
+                if (hwnd != Armed.prompt)
+                    Log("armed", Format("another app's prompt came forward: {} | request kept while it is in use ({} s after the last click or key in it)"
+                        , WinDesc(hwnd), Round(PromptMs / 1000)))
+                Armed.prompt := hwnd, Armed.promptInput := LastInputTick(), Armed.promptGone := 0
+                Armed.until := Max(Armed.until, A_TickCount + PromptMs)
+                return
+            }
             Log("armed", Format("foreground went to shell UI [{}] `"{}`"", WinCls(hwnd), WinTitle(hwnd)))
             return
         }
@@ -389,6 +450,7 @@ MoveWin(h, a, why, activate) {
             DllCall("ShowWindow", "ptr", h, "int", 3)
             errs .= "(used restore/move/maximize fallback) "
         }
+        errs .= FixRestore(h, nr, tgt)
     } else {
         if iconic {
             if !SetWP(h, 0, 9, nr)
@@ -399,11 +461,38 @@ MoveWin(h, a, why, activate) {
     }
     if activate
         DllCall("SetForegroundWindow", "ptr", h)
-    ok := Inside(FrameRect(h), maxed ? tgt.rect : tgt.work) && MonOfWin(h) = tgt.h && !IsIconic(h)
+    fr := FrameRect(h), onTgt := MonOfWin(h) = tgt.h && !IsIconic(h)
+    full := onTgt && Inside(fr, maxed ? tgt.rect : tgt.work)
+    ; a maximized window may overhang its screen by up to its border (8 px at 100 %): it is moved all the same
+    maxOk := onTgt && maxed && IsZoomed(h) && Inside(fr, Grow(tgt.rect, Round(8 * tgt.scale / 100)))
     Log("move", Format("{} | {} | {} -> {} | before: {} | after: {} | {} ms | result: {}{}"
         , why, desc, src.name, MonDesc(tgt), before, PlacementDesc(h), A_TickCount - t0
-        , ok ? "OK, fully on target screen" : "FAILED, not fully on target screen", errs != "" ? " | " errs : ""))
+        , full ? "OK, fully on target screen" : maxOk ? "OK, maximized on target screen" : "FAILED, not fully on target screen"
+        , errs != "" ? " | " errs : ""))
 }
+
+; Some apps put back their own restore rectangle while their DPI changes on the way to the new
+; screen, which leaves it on the old screen: Windows then brings the window back there when it is
+; minimized and restored or un-maximized. Set it again now that the window is maximized on the
+; target screen; if the app keeps putting its own back, restore the window there and maximize it again.
+FixRestore(h, nr, tgt) {
+    if (!IsZoomed(h) || MonOfWin(h) != tgt.h || RestoreMon(h) = tgt.h)
+        return ""
+    loop 3 {
+        SetWP(h, 0, 3, nr)
+        Sleep 50
+        if (RestoreMon(h) = tgt.h)
+            return "(restore rectangle set again on the target screen) "
+    }
+    SetWP(h, 0, 4, nr)                  ; restored at nr on the target screen, not activated
+    Sleep 30
+    DllCall("ShowWindow", "ptr", h, "int", 3)
+    Sleep 30
+    ok := IsZoomed(h) && MonOfWin(h) = tgt.h && RestoreMon(h) = tgt.h
+    return ok ? "(restored and maximized again on the target screen) " : "(restore rectangle still on another screen) "
+}
+
+RestoreMon(h) => DllCall("MonitorFromRect", "ptr", RectBuf(GetWP(h).n), "uint", 2, "ptr")
 
 ; apply the final rectangle after the window crossed to the new DPI, then fit it into the work area
 Settle(h, r, work) {
@@ -552,6 +641,30 @@ IsRealWin(h) {
     return !ShellExes.Has(StrLower(ExeName(PidOf(h))))
 }
 
+; another app's prompt that floats above everything (an unlock prompt, for example): a visible
+; top-level topmost tool window (without WS_EX_APPWINDOW) of a process that is not part of the Windows shell
+IsUnlockPrompt(h) {
+    if (!h || !DllCall("IsWindow", "ptr", h))
+        return false
+    ex := DllCall("GetWindowLongPtrW", "ptr", h, "int", -20, "ptr")
+    if ((ex & 0x88) != 0x88 || (ex & 0x40000))      ; WS_EX_TOOLWINDOW | WS_EX_TOPMOST, no WS_EX_APPWINDOW
+        return false
+    if (!DllCall("IsWindowVisible", "ptr", h) || DllCall("GetAncestor", "ptr", h, "uint", 2, "ptr") != h
+        || ShellClasses.Has(WinCls(h)) || Cloaked(h))
+        return false
+    exe := StrLower(ExeName(PidOf(h)))
+    return exe != "?" && exe != "explorer.exe" && !ShellExes.Has(exe)
+}
+
+; the prompts (IsUnlockPrompt) on screen right now, as a Map of window handles
+PromptWindows() {
+    m := Map()
+    for w in WinGetList()
+        if IsUnlockPrompt(w)
+            m[w] := 1
+    return m
+}
+
 IsSwitcher(h) {
     c := WinCls(h)
     if (c = "MultitaskingViewFrame" || c = "TaskSwitcherWnd")
@@ -650,6 +763,7 @@ RectBuf(r) {
 }
 RectEq(a, b) => a.l = b.l && a.t = b.t && a.r = b.r && a.b = b.b
 Inside(r, a) => r.l >= a.l && r.t >= a.t && r.r <= a.r && r.b <= a.b
+Grow(r, n) => {l: r.l - n, t: r.t - n, r: r.r + n, b: r.b + n}
 
 Join(arr, sep := ", ") {
     s := ""

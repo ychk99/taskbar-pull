@@ -12,6 +12,7 @@ Run with Windows PowerShell 5.1 on a PC with at least two screens, each with its
 ```powershell
 powershell -File tests\run-cases.ps1 -AppDir dist\stage\TaskbarPull            # click cases
 powershell -File tests\run-ui.ps1 -AppDir dist\stage\TaskbarPull -Steps FirstRun,Settings,Shots
+powershell -File tests\run-engine.ps1 -AppDir dist\stage\TaskbarPull           # engine cases, no input
 ```
 
 ## Click cases (`run-cases.ps1`)
@@ -46,6 +47,34 @@ its layout (172 px wide items centred on the button, 104 px above it, at 100 % s
   Run value.
 - **Shots**: screenshots of the app's own windows (first-run, settings tabs, tray menu) in English and
   French, at the screen's scaling and at 100 % (`__COMPAT_LAYER=DPIUNAWARE`), into `docs\screenshots`.
+
+## Engine cases (`run-engine.ps1`)
+
+No mouse or keyboard input and no hooks: `tests\engine-cases.ahk` calls the engine's own functions
+(`MoveWin`, `ClickAt`, `OnWinEvent`) of the build in `-AppDir` with test windows from `tests\tpwin.ahk`,
+so these cases also run on a locked PC or while someone uses it. The test windows never take the
+focus and are cloaked (`-Visible` draws them); the prompt window is invisible and click-through.
+The runner does not start while a game or a full-screen app is in front.
+
+| Case | What it checks |
+|---|---|
+| M1 | Maximized window (system DPI aware) moved to the other screen: maximized there, restore position there, back there after minimize and restore and after un-maximize |
+| M2 | The same with a per-monitor DPI aware window, which must also be at the target screen's DPI |
+| M3 | The same with a window that puts back its old restore position while its DPI changes, as Electron apps (Claude, Parley, Discord, Visual Studio Code) do |
+| M4 | That window minimized while maximized: restored maximized on the other screen, restore position there |
+| N1, N2 | Normal and minimized normal windows: normal and fully on the other screen |
+| O1 | Maximized window whose frame overhangs the screen by its border: counted as moved |
+| P1, P2 | Another app's prompt (a topmost tool window, like an app lock's PIN prompt) comes forward after the click: clicks in it keep the request past the arm time; once it closes, the app's window that comes forward (P1) or is restored (P2) is moved |
+| P3 | A click into a prompt that was already there before the click cancels the request, as before |
+| P4 | A prompt that came forward but is not used ends the request |
+| P5 | A prompt that appears after the click without taking the foreground: a click in it keeps the request |
+
+## Results of 1.0.1 (13-14 Dec 2026)
+
+- Engine cases on the 1.0.1 build: 12 of 12 pass on Home Desktop (DELL S2722QC 200 % to VG27A 150 %)
+  and on Work Desktop (VX2719-PC-MHD 100 % to LU28R55 200 %, session locked). The 1.0.0 engine fails
+  M3, M4, O1 and P1 to P5 on Work Desktop.
+- Click cases and UI cases: not run (they send real input and need an idle PC; Work Desktop was locked).
 
 ## Results of the 1.0.0 release candidate (Home Desktop, Windows 11 25H2, 1 Nov 2026)
 
