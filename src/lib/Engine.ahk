@@ -119,6 +119,8 @@ ClickAt(x, y, root, alt) {
         Arm(zone = "flyout" ? "plain+flyout" : "plain", x, y, mon, cls)
     } else if IsObject(Armed) {
         Armed.until := A_TickCount + S.ArmMs
+        if (zone = "flyout")
+            Armed.flyout := true
         Log("flyout", Format("plain click at ({},{}) on [{}] while armed: request kept", x, y, cls))
     } else
         Log("plain", Format("plain click at ({},{}) on [{}] on screen {}: normal Windows behaviour, nothing done"
@@ -143,7 +145,8 @@ Arm(kind, x, y, mon, cls) {
     before := IsRealWin(fg) ? fg : (DllCall("IsWindow", "ptr", LastFg) ? LastFg : 0)
     Armed := {kind: kind, x: x, y: y, mon: mon, t0: A_TickCount, until: A_TickCount + S.ArmMs, before: before
         , beforeMon: before ? MonOfWin(before) : 0, beforeIconic: before ? IsIconic(before) : 0, done: false, pending: 0
-        , prompt: 0, promptInput: 0, promptGone: 0, prompts0: PromptWindows()}
+        , prompt: 0, promptInput: 0, promptGone: 0, prompts0: PromptWindows()
+        , fg: fg, flyout: ClickZone(fg, WinCls(fg)) = "flyout", fgWatch: true}
     Log("trigger", Format("{} click at ({},{}) on [{}] -> target screen {} | active window: {}"
         , kind, x, y, cls, MonDesc(mon), before ? WinDesc(before) " on " MonName(Armed.beforeMon) : "none"))
     SetTimer(ArmTick, 100)
@@ -157,12 +160,31 @@ ArmTick() {
     }
     if Armed.done
         return
+    if Armed.fgWatch
+        WatchFg(Armed)
     if Armed.prompt
         PromptTick(Armed)
     if (A_TickCount > Armed.until)
         Disarm(Armed.prompt ? "the other app's prompt was not used for " Round(PromptMs / 1000) " s"
             : Armed.promptGone ? "no window came forward within " Round(PromptGoneMs / 1000) " s after the other app's prompt closed"
             : "no window came forward within " Round(S.ArmMs / 1000, 1) " s")
+}
+
+; Windows does not always report a window that a click on a taskbar thumbnail brings forward (no
+; foreground event comes). Once the thumbnails were in front during the request, the foreground is
+; also checked here, and an app window that came forward from them is handled as if it had been reported.
+WatchFg(a) {
+    fg := DllCall("GetForegroundWindow", "ptr")
+    if (fg = a.fg)
+        return
+    a.fg := fg
+    if (ClickZone(fg, WinCls(fg)) = "flyout")
+        a.flyout := true
+    else if (a.flyout && fg != a.before && fg != a.pending && IsRealWin(fg)) {
+        Log("armed", "came forward from the taskbar thumbnails without a foreground event: " WinDesc(fg))
+        a.pending := fg
+        SetTimer(DecideFg, -120)
+    }
 }
 
 ; A click in another app's prompt (an unlock prompt, for example) that came forward after the request
@@ -347,6 +369,8 @@ OnWinEvent(hHook, event, hwnd, idObject, idChild, thread, time) {
                 Armed.until := Max(Armed.until, A_TickCount + PromptMs)
                 return
             }
+            if (ClickZone(hwnd, WinCls(hwnd)) = "flyout")
+                Armed.flyout := true
             Log("armed", Format("foreground went to shell UI [{}] `"{}`"", WinCls(hwnd), WinTitle(hwnd)))
             return
         }

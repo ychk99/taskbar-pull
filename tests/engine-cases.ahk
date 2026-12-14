@@ -271,6 +271,7 @@ StartRequest() {
     if !IsObject(Armed)
         throw Error("no request after the click on the taskbar")
     Armed.before := 0, Armed.beforeMon := 0, Armed.beforeIconic := 0
+    Armed.fgWatch := false      ; the foreground belongs to the PC's user: a test request never watches it
 }
 
 PlacePrompt(p) => DllCall("SetWindowPos", "ptr", p, "ptr", 0, "int", Src.work.l + 40, "int", Src.work.t + 40, "int", 0, "int", 0, "uint", 0x15)

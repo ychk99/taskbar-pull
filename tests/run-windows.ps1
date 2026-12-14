@@ -9,7 +9,8 @@
   that fit. -Dpi lays the windows out for other scalings too (96 = 100 %, 120 = 125 %, 240 = 250 %).
   -Keys also walks the Tab order and the access keys with posted key messages; this gives the test
   window the focus inside its own process, so use it only on a PC nobody is using.
-  -Shots copies the pictures taken at the screen's own scaling into that folder.
+  -Shots copies the pictures taken at the screen's own scaling into that folder. -SampleNames shows the
+  screens as "Monitor 1", "Monitor 2"... (Windows display numbers) instead of their models, for the pictures.
   Results go to -Out (default dist\test-windows); exit code 0 = no problem found.
 #>
 param(
@@ -18,7 +19,8 @@ param(
     [int]$Monitor = 0,          # screen number, left to right (0 = the one with the mouse pointer)
     [string]$Dpi = '',         # for example 120,168,240
     [string]$Shots,
-    [switch]$Keys
+    [switch]$Keys,
+    [switch]$SampleNames        # screens shown as "Monitor 1", "Monitor 2"... (pictures for the documentation)
 )
 $ErrorActionPreference = 'Stop'
 $AppDir = (Resolve-Path $AppDir).Path
@@ -28,6 +30,14 @@ New-Item -ItemType Directory -Force "$Test\lib", "$Test\assets", $Out | Out-Null
 Copy-Item "$AppDir\lib\*.ahk" "$Test\lib" -Force
 Copy-Item "$AppDir\assets\*.ico" "$Test\assets" -Force
 Copy-Item "$PSScriptRoot\ui-preview.ahk" $Test -Force
+if ($SampleNames) {
+    # the test copy of lib\Ui.ahk names each screen after its Windows display number instead of its model
+    $ui = [IO.File]::ReadAllText("$Test\lib\Ui.ahk")
+    $line = [regex]::Match($ui, '(?m)^ScreenLabel\(m\) => [^\r\n]*').Value
+    if (!$line) { throw 'ScreenLabel not found in lib\Ui.ahk' }
+    $ui = $ui.Replace($line, 'ScreenLabel(m) => "Monitor " (RegExMatch(m.gdi, "\d+$", &d) ? d[0] : "?")')
+    [IO.File]::WriteAllText("$Test\lib\Ui.ahk", $ui, (New-Object System.Text.UTF8Encoding $true))
+}
 $Out = (Resolve-Path $Out).Path
 $fails = 0
 foreach ($d in @(0) + @($Dpi -split ',' | Where-Object { $_ } | ForEach-Object { [int]$_ })) {

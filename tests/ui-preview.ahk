@@ -90,6 +90,9 @@ ExitApp(Fails ? 1 : 0)
 
 Shoot(w, name) {
     global Fails, UiDrawErr
+    ; the pictures show a window as it opens with the mouse: no access-key underlines or focus rectangles
+    ; (Windows decides this from the last real input, which may have been a key on a locked PC)
+    DllCall("SendMessageW", "ptr", w.g.Hwnd, "uint", 0x127, "ptr", (0x3 << 16) | 1, "ptr", 0)   ; WM_CHANGEUISTATE, UIS_SET
     Sleep 400
     tag := name "-" Lng "-" Mode (UiTestDpi ? "-" Round(UiTestDpi * 100 / 96) : "")
     file := Out "\" tag ".png"

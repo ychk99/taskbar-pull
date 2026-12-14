@@ -7,7 +7,7 @@ least two screens, each with its own taskbar:
 powershell -File tests\run-engine.ps1  -AppDir dist\stage\TaskbarPull        # engine cases, code only
 powershell -File tests\run-windows.ps1 -AppDir dist\stage\TaskbarPull        # windows, code only
 powershell -File tests\run-cases.ps1   -AppDir dist\stage\TaskbarPull        # click cases, real input
-powershell -File tests\run-ui.ps1      -AppDir dist\stage\TaskbarPull -Steps FirstRun,Settings,Tray
+powershell -File tests\run-ui.ps1      -AppDir dist\stage\TaskbarPull -Steps FirstRun,Settings,Tray,Keys
 ```
 
 - **Code only** (`run-engine.ps1`, `run-windows.ps1`): no mouse or keyboard input, no hooks, nothing
@@ -20,7 +20,10 @@ powershell -File tests\run-ui.ps1      -AppDir dist\stage\TaskbarPull -Steps Fir
   in front, and aborts a burst as soon as real input arrives. They use their own test windows (renamed
   copies of the AutoHotkey interpreter running `tests\tpwin.ahk`, so each has its own taskbar button,
   found through UI Automation), run the app under test with `APPDATA` and `LOCALAPPDATA` pointed at a
-  test profile, ask the PC's own Taskbar Pull to exit first and start it again at the end.
+  test profile, ask the PC's own Taskbar Pull to exit first and start it again at the end (through its
+  admin-mode task when it has one). A copy running with administrator rights hides its path from
+  the tests, so they take it from that task; they never start the app under test while the PC's own
+  copy runs, because a second Taskbar Pull hands its start over to the one already running.
 
 ## Click cases (`run-cases.ps1`)
 
@@ -43,11 +46,19 @@ powershell -File tests\run-ui.ps1      -AppDir dist\stage\TaskbarPull -Steps Fir
 | T | Tray menu: Enabled off, Alt+click does nothing; on again, it works |
 
 The Windows 11 thumbnail flyout is not exposed to UI Automation, so case 5/5e click the thumbnail by
-its layout (172 px wide items centred on the button, 104 px above it, at 100 % scaling).
+its layout (172 px wide items centred on the button, 104 px above it, at 100 % scaling). Windows
+does not always report the window that a thumbnail click brings forward (no foreground event, seen
+on Windows 11 25H2 in December 2026), so once the thumbnails were in front the engine also checks
+the foreground itself while a request is open; the log then shows "came forward from the taskbar
+thumbnails without a foreground event". Requests started by the engine cases never do this check.
 
 ## Settings cases (`run-ui.ps1`)
 
 The app's own windows are driven with window messages (BM_CLICK, BM_GETCHECK) on their controls.
+The app under test is a copy of the build whose start-with-Windows and admin-mode code use stand-ins
+(the registry key `HKCU\Software\Taskbar Pull tests\Run` and the task name "Taskbar Pull tests (admin
+mode)"), so pressing Start or OK never changes the PC's own Run value or admin-mode task; the test key
+is removed at the end.
 
 - **FirstRun**: the welcome window appears; before Start nothing exists (no saved settings, no Run
   value, no hook); after Start the settings file and the Run value exist and the engine is on.
@@ -56,6 +67,11 @@ The app's own windows are driven with window messages (BM_CLICK, BM_GETCHECK) on
   Windows off removes the Run value.
 - **Tray**: the tray menu opens in English and French; a picture of it goes to `docs\screenshots`
   (a screen capture of the menu's rectangle, so the PC must not be locked).
+- **Keys**: the welcome window (started after a mouse move), and the settings window and the About box
+  (their tray menu items clicked with the mouse) open without access-key underlines; while Alt is
+  held down they show them, as in other Windows 11 apps. Pictures of both states go to
+  `test-ui-keys` next to `-Out`. When the Windows setting "Underline access keys" is on, every
+  window shows them and this step fails.
 
 ## Window cases (`run-windows.ps1`)
 
@@ -67,7 +83,9 @@ tabs, screen names) fit. `-Dpi 120,168,240` lays the windows out for 125 %, 175 
 well; `-Keys` also walks the Tab order and the access keys (Alt+letter) with posted key messages, which
 gives the test window the focus inside its own process, so use it only on a PC nobody is using.
 `-Shots docs\screenshots` copies the pictures taken at the screen's own scaling there; the pictures in
-`docs\screenshots` come from a 1920x1080 screen at 100 %.
+`docs\screenshots` come from a 1920x1080 screen at 100 %, taken with `-SampleNames`, which shows the
+screens as "Monitor 1", "Monitor 2"... (their Windows display numbers) instead of their models. The
+pictures show each window as it opens with the mouse: no access-key underlines.
 
 ## Engine cases (`run-engine.ps1`)
 

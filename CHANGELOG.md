@@ -20,8 +20,6 @@ All notable changes to Taskbar Pull. Versions follow [Semantic Versioning](https
   the licence and the project link.
 - After a change of language, the settings window opens again on the page you were on.
 
-## 1.0.1 - 2026-12-13
-
 ### Fixed
 - Maximized windows now open maximized on the screen you picked and come back there after you
   minimize and reopen them or restore them down. Some apps (Claude, Discord, Visual Studio Code and
@@ -29,6 +27,8 @@ All notable changes to Taskbar Pull. Versions follow [Semantic Versioning](https
 - When an app asks for a PIN or password before it opens (an app lock, for example), clicking into
   that prompt no longer cancels the move: Taskbar Pull waits while you unlock the app, then brings
   it to the screen you picked.
+- A window you pick from the thumbnails of a grouped taskbar button now always comes to the screen
+  you clicked. Before, it sometimes did not move.
 - The log no longer reports a failed move for maximized windows that reach a few pixels past the
   edges of the screen.
 

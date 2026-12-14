@@ -260,6 +260,8 @@ function Get-WinState($h) {
 
 # ---------------------------------------------------------------- app under test
 function Start-App([string]$Profile, [string[]]$AppArgs = @(), [hashtable]$ExtraEnv = @{}) {
+    # a second Taskbar Pull hands its start over to the one already running: never while the PC's own copy runs
+    if ((Get-UserInstances).Count) { throw "the PC's own Taskbar Pull is running: the app under test would reach it" }
     $env:APPDATA = "$Profile\Roaming"; $env:LOCALAPPDATA = "$Profile\Local"
     foreach ($k in $ExtraEnv.Keys) { Set-Item "env:$k" $ExtraEnv[$k] }
     New-Item -ItemType Directory -Force $env:APPDATA, $env:LOCALAPPDATA | Out-Null
@@ -275,7 +277,10 @@ function Stop-App {
 }
 function Get-AppLog([string]$Profile) {
     $f = Get-ChildItem "$Profile\Local\Taskbar Pull\logs\taskbar-pull-*.log" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1
-    if ($f) { Get-Content $f.FullName -Encoding UTF8 } else { @() }
+    if (-not $f) { return @() }
+    # the app may be adding a line at this moment: try again for up to a second
+    for ($i = 0; $i -lt 20; $i++) { try { return Get-Content $f.FullName -Encoding UTF8 -ErrorAction Stop } catch { Start-Sleep -Milliseconds 50 } }
+    Get-Content $f.FullName -Encoding UTF8
 }
 function Write-Settings([string]$Profile, [hashtable]$General = @{}, [hashtable]$Guard = @{}) {
     $d = "$Profile\Roaming\Taskbar Pull"; New-Item -ItemType Directory -Force $d | Out-Null
@@ -290,12 +295,23 @@ function Write-Settings([string]$Profile, [hashtable]$General = @{}, [hashtable]
 # Taskbar Pull runs once per session, so the tests ask the PC's own copy to exit first and start it
 # again afterwards, through its admin-mode task when there is one.
 $script:UserApp = $null
+function Get-UserInstances { @(Get-Process TaskbarPull -ErrorAction SilentlyContinue | Where-Object { -not $_.Path -or $_.Path -notlike "$AppDir*" }) }
 function Stop-UserInstance {
-    $p = Get-Process TaskbarPull -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path -notlike "$AppDir*" } | Select-Object -First 1
-    if (-not $p) { HLog 'no other Taskbar Pull is running'; return }
-    $script:UserApp = $p.Path
-    Start-Process $p.Path -ArgumentList "`"$(Split-Path $p.Path)\TaskbarPull.ahk`"", '/quit' -Wait
-    HLog "the PC's own Taskbar Pull ($($p.Path)) was asked to exit"
+    $own = Get-UserInstances
+    if (-not $own.Count) { HLog 'no other Taskbar Pull is running'; return }
+    # a copy that runs with administrator rights (admin mode) hides its path from a normal process:
+    # its admin-mode task gives the path then
+    $path = ($own | Where-Object { $_.Path } | Select-Object -First 1).Path
+    if (-not $path) {
+        $task = Get-ScheduledTask -TaskName 'Taskbar Pull (admin mode)' -ErrorAction SilentlyContinue
+        if ($task) { $path = $task.Actions[0].Execute }
+    }
+    if (-not $path -or -not (Test-Path $path)) { throw "the PC's own Taskbar Pull (pid $($own[0].Id)) is running and its program file was not found: not testing" }
+    $script:UserApp = $path
+    Start-Process $path -ArgumentList "`"$(Split-Path $path)\TaskbarPull.ahk`"", '/quit' -Wait
+    Start-Sleep -Milliseconds 300
+    if ((Get-UserInstances).Count) { throw "the PC's own Taskbar Pull did not exit: not testing" }
+    HLog "the PC's own Taskbar Pull ($path) was asked to exit"
 }
 function Start-UserInstance {
     if (-not $script:UserApp) { return }
