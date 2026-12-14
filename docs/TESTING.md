@@ -1,19 +1,26 @@
 # Testing Taskbar Pull
 
-The tests drive the real Windows desktop with simulated input (SendInput), so they only run while
-nobody uses the PC: `tests\harness.ps1` waits until the user has been idle for 2 minutes and no game
-or full-screen app is in front, and aborts a burst as soon as real input arrives. They use their own
-test windows (renamed copies of the AutoHotkey interpreter running `tests\tpwin.ahk`, so each has its
-own taskbar button, found through UI Automation) and run the app under test with `APPDATA` and
-`LOCALAPPDATA` pointed at a test profile.
-
-Run with Windows PowerShell 5.1 on a PC with at least two screens, each with its own taskbar:
+Four test scripts in `tests\` check a build. Run them with Windows PowerShell 5.1 on a PC with at
+least two screens, each with its own taskbar:
 
 ```powershell
-powershell -File tests\run-cases.ps1 -AppDir dist\stage\TaskbarPull            # click cases
-powershell -File tests\run-ui.ps1 -AppDir dist\stage\TaskbarPull -Steps FirstRun,Settings,Shots
-powershell -File tests\run-engine.ps1 -AppDir dist\stage\TaskbarPull           # engine cases, no input
+powershell -File tests\run-engine.ps1  -AppDir dist\stage\TaskbarPull        # engine cases, code only
+powershell -File tests\run-windows.ps1 -AppDir dist\stage\TaskbarPull        # windows, code only
+powershell -File tests\run-cases.ps1   -AppDir dist\stage\TaskbarPull        # click cases, real input
+powershell -File tests\run-ui.ps1      -AppDir dist\stage\TaskbarPull -Steps FirstRun,Settings,Tray
 ```
+
+- **Code only** (`run-engine.ps1`, `run-windows.ps1`): no mouse or keyboard input, no hooks, nothing
+  activated or shown on screen, and the PC's own Taskbar Pull and settings are left alone, so these
+  run on a locked PC or while someone uses it. They do not start while a game or a full-screen app
+  is in front.
+- **Real desktop** (`run-cases.ps1`, `run-ui.ps1`): the click cases send real input (SendInput) and the
+  settings cases open the app's windows on screen, so both only run while nobody uses the PC:
+  `tests\harness.ps1` waits until the PC has been idle for 2 minutes and no game or full-screen app is
+  in front, and aborts a burst as soon as real input arrives. They use their own test windows (renamed
+  copies of the AutoHotkey interpreter running `tests\tpwin.ahk`, so each has its own taskbar button,
+  found through UI Automation), run the app under test with `APPDATA` and `LOCALAPPDATA` pointed at a
+  test profile, ask the PC's own Taskbar Pull to exit first and start it again at the end.
 
 ## Click cases (`run-cases.ps1`)
 
@@ -38,15 +45,29 @@ powershell -File tests\run-engine.ps1 -AppDir dist\stage\TaskbarPull           #
 The Windows 11 thumbnail flyout is not exposed to UI Automation, so case 5/5e click the thumbnail by
 its layout (172 px wide items centred on the button, 104 px above it, at 100 % scaling).
 
-## UI cases (`run-ui.ps1`)
+## Settings cases (`run-ui.ps1`)
 
-- **FirstRun**: the consent dialog appears; before Start nothing exists (no settings file, no Run
+The app's own windows are driven with window messages (BM_CLICK, BM_GETCHECK) on their controls.
+
+- **FirstRun**: the welcome window appears; before Start nothing exists (no saved settings, no Run
   value, no hook); after Start the settings file and the Run value exist and the engine is on.
 - **Settings**: a second launch opens the running instance's settings; plain click + one screen +
-  start with Windows are saved, survive a restart and show again; start with Windows off removes the
-  Run value.
-- **Shots**: screenshots of the app's own windows (first-run, settings tabs, tray menu) in English and
-  French, at the screen's scaling and at 100 % (`__COMPAT_LAYER=DPIUNAWARE`), into `docs\screenshots`.
+  start with Windows are saved, survive a restart and show again; the three tabs open; start with
+  Windows off removes the Run value.
+- **Tray**: the tray menu opens in English and French; a picture of it goes to `docs\screenshots`
+  (a screen capture of the menu's rectangle, so the PC must not be locked).
+
+## Window cases (`run-windows.ps1`)
+
+`tests\ui-preview.ahk` opens the welcome window, the General, Game guard and Advanced pages of the
+settings and the About box of the build, in English and French, in light and dark mode, cloaked so
+they never show on screen, and saves a picture of each with PrintWindow. For each window it checks
+that every control is inside the window, that no two controls overlap and that one-line texts (buttons,
+tabs, screen names) fit. `-Dpi 120,168,240` lays the windows out for 125 %, 175 % and 250 % scaling as
+well; `-Keys` also walks the Tab order and the access keys (Alt+letter) with posted key messages, which
+gives the test window the focus inside its own process, so use it only on a PC nobody is using.
+`-Shots docs\screenshots` copies the pictures taken at the screen's own scaling there; the pictures in
+`docs\screenshots` come from a 1920x1080 screen at 100 %.
 
 ## Engine cases (`run-engine.ps1`)
 
@@ -54,7 +75,6 @@ No mouse or keyboard input and no hooks: `tests\engine-cases.ahk` calls the engi
 (`MoveWin`, `ClickAt`, `OnWinEvent`) of the build in `-AppDir` with test windows from `tests\tpwin.ahk`,
 so these cases also run on a locked PC or while someone uses it. The test windows never take the
 focus and are cloaked (`-Visible` draws them); the prompt window is invisible and click-through.
-The runner does not start while a game or a full-screen app is in front.
 
 | Case | What it checks |
 |---|---|
@@ -69,16 +89,38 @@ The runner does not start while a game or a full-screen app is in front.
 | P4 | A prompt that came forward but is not used ends the request |
 | P5 | A prompt that appears after the click without taking the foreground: a click in it keeps the request |
 
+## Test PCs
+
+- **PC 1**: Windows 11 25H2 (build 26200), a 2560x1440 screen at 150 % (main) and a 3840x2160 screen
+  at 200 % to its left.
+- **PC 2**: Windows 11 (build 26300), a 3840x2160 screen at 200 % (main) and a 1920x1080 screen at
+  100 % to its left.
+
+## Results of 1.1.0 (14 Dec 2026)
+
+- Engine cases on the 1.1.0 build: 12 of 12 pass on PC 1 (3840x2160 at 200 % to 2560x1440 at 150 %)
+  and on PC 2 (1920x1080 at 100 % to 3840x2160 at 200 %, session locked).
+- Window cases: 0 problems in every run. PC 2: 4 runs (English and French, light and dark) on the
+  1920x1080 screen at 100 % with the Tab and access-key walk, and 20 runs on the 3840x2160 screen at
+  200 % and laid out for 125 %, 150 %, 175 % and 250 %. PC 1: 16 runs at 150 % and laid out for 125 %,
+  175 % and 250 %.
+- The access-key walk of a first build found that the access key of a label on a hidden page reached
+  the next shown control (the OK button). Access keys now only reach controls that are shown, and the
+  walk checks it ("a key of a hidden page" does nothing).
+- PrintWindow does not capture Mica: in the pictures the header shows the colour Windows uses when the
+  window is not active.
+- Click cases and settings cases: not run (they need a PC nobody is using and that is not locked).
+
 ## Results of 1.0.1 (13-14 Dec 2026)
 
-- Engine cases on the 1.0.1 build: 12 of 12 pass on Home Desktop (DELL S2722QC 200 % to VG27A 150 %)
-  and on Work Desktop (VX2719-PC-MHD 100 % to LU28R55 200 %, session locked). The 1.0.0 engine fails
-  M3, M4, O1 and P1 to P5 on Work Desktop.
-- Click cases and UI cases: not run (they send real input and need an idle PC; Work Desktop was locked).
+- Engine cases on the 1.0.1 build: 12 of 12 pass on PC 1 (3840x2160 at 200 % to 2560x1440 at 150 %)
+  and on PC 2 (1920x1080 at 100 % to 3840x2160 at 200 %, session locked). The 1.0.0 engine fails
+  M3, M4, O1 and P1 to P5 on PC 2.
+- Click cases and UI cases: not run (they send real input and need an idle PC; PC 2 was locked).
 
-## Results of the 1.0.0 release candidate (Home Desktop, Windows 11 25H2, 1 Nov 2026)
+## Results of the 1.0.0 release candidate (PC 1, Windows 11 25H2, 1 Nov 2026)
 
-Screens: VG27A 2560x1440 at 150 % (primary) and DELL S2722QC 3840x2160 at 200 %.
+Screens: 2560x1440 at 150 % (main) and 3840x2160 at 200 %.
 
 - Click cases: all 15 pass on the final build (run at 17:39–17:41). An earlier run of the same
   build had 4 failures (1, 4a, 5e, T) caused by the test harness failing to bring its own test window

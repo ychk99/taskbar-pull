@@ -9,7 +9,7 @@ param(
     [string[]]$Cases = @('1', '2', '3', '4a', '4b', '5', '5e', '6', '7', '8', 'P', 'P2', 'G1', 'G2', 'T'),
     [string]$Out,
     [int]$WaitMin = 90,
-    [switch]$NoHisTask
+    [switch]$NoUserInstance
 )
 $Cases = @($Cases -split ',' | Where-Object { $_ })
 $TestDir = Join-Path $env:TEMP 'tp-tests'
@@ -47,7 +47,7 @@ function Restart-App([hashtable]$General = @{}, [hashtable]$Guard = @{}) {
     Stop-App; Write-Settings $Profile $General $Guard; [void](Start-App $Profile); Start-Sleep -Milliseconds 1500
 }
 
-if (-not $NoHisTask) { Stop-HisInstance }
+if (-not $NoUserInstance) { Stop-UserInstance }
 $wins = @{}
 try {
     Restart-App
@@ -207,6 +207,6 @@ try {
     Stop-App
     [TP]::SetCursorPos($cursor0[0], $cursor0[1]) | Out-Null
     [void][TP]::Front($fg0)
-    if (-not $NoHisTask) { Start-HisInstance }
+    if (-not $NoUserInstance) { Start-UserInstance }
     HLog ("SUMMARY " + (($results.Keys | ForEach-Object { "$_=$($results[$_].Split(' ')[0])" }) -join ' '))
 }

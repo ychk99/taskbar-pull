@@ -58,8 +58,8 @@ en.StartWithWindows=Start Taskbar Pull with &Windows
 fr.StartWithWindows=Lancer Taskbar Pull au démarrage de &Windows
 en.KeepSettings=Keep your Taskbar Pull settings and logs?%n%nChoose No to remove them too.
 fr.KeepSettings=Conserver les paramètres et le journal de Taskbar Pull ?%n%nChoisissez Non pour les supprimer aussi.
-en.AdminTask=Taskbar Pull's admin mode is on. Windows will ask for confirmation to remove its scheduled task.
-fr.AdminTask=Le mode administrateur de Taskbar Pull est activé. Windows va demander une confirmation pour supprimer sa tâche planifiée.
+en.AdminTask=Admin mode is on. Windows will ask for your permission to turn it off.
+fr.AdminTask=Le mode administrateur est activé. Windows va vous demander l'autorisation de le désactiver.
 
 [Tasks]
 Name: "startup"; Description: "{cm:StartWithWindows}"
@@ -68,7 +68,7 @@ Name: "startup"; Description: "{cm:StartWithWindows}"
 Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{userprograms}\Taskbar Pull"; Filename: "{app}\TaskbarPull.exe"; WorkingDir: "{app}"; IconFilename: "{app}\assets\TaskbarPull.ico"; Comment: "Bring a window to the screen whose taskbar you click"
+Name: "{userprograms}\Taskbar Pull"; Filename: "{app}\TaskbarPull.exe"; WorkingDir: "{app}"; IconFilename: "{app}\assets\TaskbarPull.ico"; Comment: "Bring a window to the screen whose taskbar you click"; AppUserModelID: "YsIdeas.TaskbarPull"
 
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Taskbar Pull"; ValueData: """{app}\TaskbarPull.exe"""; Flags: uninsdeletevalue; Tasks: startup

@@ -286,8 +286,22 @@ function Write-Settings([string]$Profile, [hashtable]$General = @{}, [hashtable]
     Set-Content "$d\settings.ini" $lines -Encoding Unicode
 }
 
-# ---------------------------------------------------------------- his own instance
-function Stop-HisInstance { try { Stop-ScheduledTask -TaskName 'Taskbar Pull' -ErrorAction Stop; HLog 'his "Taskbar Pull" task stopped' } catch { HLog "could not stop his task: $_" } }
-function Start-HisInstance { try { Start-ScheduledTask -TaskName 'Taskbar Pull' -ErrorAction Stop; HLog 'his "Taskbar Pull" task started' } catch { HLog "could not start his task: $_" } }
+# ---------------------------------------------------------------- the PC's own Taskbar Pull
+# Taskbar Pull runs once per session, so the tests ask the PC's own copy to exit first and start it
+# again afterwards, through its admin-mode task when there is one.
+$script:UserApp = $null
+function Stop-UserInstance {
+    $p = Get-Process TaskbarPull -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path -notlike "$AppDir*" } | Select-Object -First 1
+    if (-not $p) { HLog 'no other Taskbar Pull is running'; return }
+    $script:UserApp = $p.Path
+    Start-Process $p.Path -ArgumentList "`"$(Split-Path $p.Path)\TaskbarPull.ahk`"", '/quit' -Wait
+    HLog "the PC's own Taskbar Pull ($($p.Path)) was asked to exit"
+}
+function Start-UserInstance {
+    if (-not $script:UserApp) { return }
+    if (Get-ScheduledTask -TaskName 'Taskbar Pull (admin mode)' -ErrorAction SilentlyContinue) {
+        Start-ScheduledTask -TaskName 'Taskbar Pull (admin mode)'; HLog "the PC's own Taskbar Pull was started again (admin-mode task)"
+    } else { Start-Process $script:UserApp; HLog "the PC's own Taskbar Pull was started again" }
+}
 
 $RealAppData = $env:APPDATA; $RealLocalAppData = $env:LOCALAPPDATA

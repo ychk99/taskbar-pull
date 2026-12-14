@@ -1,12 +1,16 @@
-﻿; Taskbar Pull - tray icon, first-run dialog, settings window and About box.
+﻿; Taskbar Pull - tray icon, first-run window, settings window and About box.
+; Their look (Windows 11 style, light and dark, per-monitor DPI) comes from Theme.ahk.
 
 global SetGui := 0, FirstGui := 0, AboutGui := 0
-global UiW := 540           ; width of the text column, in dialog units at 100 %
+global AssetDir := A_ScriptDir "\assets"
+global ScreenSlots := 8         ; screens the "only on these screens" list can show
 
-IconFile(off := false) => A_ScriptDir "\assets\TaskbarPull" (off ? "-off" : "") ".ico"
+IconFile(off := false) => AssetDir "\TaskbarPull" (off ? "-off" : "") ".ico"
 
 ; ---------------------------------------------------------------- tray
 TrayBuild() {
+    UiInit()                    ; follows light/dark mode changes from now on
+    UiMenuTheme()
     m := A_TrayMenu
     m.Delete()
     m.Add(T("tray.enabled"), (*) => ToggleEnabled())
@@ -57,7 +61,7 @@ ToggleEnabled() {
     Log("tray", S.Enabled ? "enabled from the tray menu" : "disabled from the tray menu")
     TrayUpdate()
     if SetGui
-        try SetGui["Enabled"].Value := S.Enabled
+        try SetGui.g["Enabled"].Value := S.Enabled
 }
 
 OpenLogFolder() {
@@ -65,51 +69,84 @@ OpenLogFolder() {
     Run('explorer.exe "' RealPath(LogDir()) '"')
 }
 
-; ---------------------------------------------------------------- shared pieces
-NewDialog(title) {
-    g := Gui("-MinimizeBox -MaximizeBox", title)
-    g.SetFont("s9", "Segoe UI")
-    g.MarginX := 16, g.MarginY := 14
-    return g
+; ---------------------------------------------------------------- screens in plain words
+; label of a screen: its monitor name, or "Screen 2" when Windows gives none
+ScreenLabel(m) => (m.name != "" && m.name != m.gdi) ? m.name : T("scr.n", RegExMatch(m.gdi, "\d+$", &d) ? d[0] : "?")
+
+; where each screen sits, by GDI device name: "Main screen", "Left of the main screen", "Further left"...
+ScreenPlaces(list) {
+    out := Map(), byDir := Map()
+    hp := DllCall("MonitorFromPoint", "int64", 0, "uint", 1, "ptr")
+    prim := list.Length ? list[1] : 0
+    for m in list
+        if (m.h = hp)
+            prim := m
+    for m in list {
+        if (m = prim) {
+            out[m.gdi] := T("scr.main")
+            continue
+        }
+        p := prim.rect, r := m.rect
+        dx := r.r <= p.l ? -1 : r.l >= p.r ? 1 : 0
+        dy := r.b <= p.t ? -1 : r.t >= p.b ? 1 : 0
+        dir := dx < 0 ? "left" : dx > 0 ? "right" : dy < 0 ? "above" : dy > 0 ? "below"
+            : (r.l + r.r < p.l + p.r ? "left" : "right")
+        dist := dir = "left" ? p.l - r.r : dir = "right" ? r.l - p.r : dir = "above" ? p.t - r.b : r.t - p.b
+        if !byDir.Has(dir)
+            byDir[dir] := []
+        arr := byDir[dir], i := arr.Length + 1
+        while (i > 1 && arr[i - 1].d > dist)
+            i--
+        arr.InsertAt(i, {m: m, d: dist})
+    }
+    for dir, arr in byDir
+        for i, e in arr
+            out[e.m.gdi] := T(i = 1 ? "scr." dir : "scr." dir "2")
+    return out
 }
 
-; ListView of screens with check boxes: connected screens, plus chosen ones not connected now
-AddScreenList(g, chosen, opts := "") {
-    lv := g.AddListView("w" (UiW - 40) " r4 Checked -Multi NoSortHdr " opts
-        , LangCode() = "fr" ? ["Écran", "Mise à l'échelle", "Position"] : ["Screen", "Scaling", "Position"])
-    FillScreenList(lv, chosen)
-    return lv
-}
-
-FillScreenList(lv, chosen) {
-    lv.Opt("-Redraw")
-    lv.Delete()
-    seen := Map()
-    for m in ScreenList() {
-        name := m.name
-        seen[name] := 1
+; fills the screen check boxes of window w: connected screens, then chosen ones not connected now
+FillScreens(w, chosen) {
+    slots := w.screens, names := [], list := ScreenList(), places := ScreenPlaces(list), i := 0
+    for m in list {
+        if (i >= slots.Length)
+            break
         on := false
         for c in chosen
-            if (c = name || c = m.hwid)
+            if (c = m.name || c = m.hwid)
                 on := true
-        lv.Add(on ? "Check" : "", name, m.scale "%", Format("{},{} {}x{}", m.rect.l, m.rect.t, m.rect.r - m.rect.l, m.rect.b - m.rect.t))
+        c := slots[++i]
+        c.Text := ScreenLabel(m), c.Value := on
+        UiSetDesc(c, places[m.gdi] " · " T("scr.scale", m.scale))
+        names.Push(m.name)
+        w.SetOff(c, false)
     }
-    for c in chosen
-        if (c != "*" && !seen.Has(c))
-            lv.Add("Check", T("opt.notconnected", c), "", "")
-    lv.ModifyCol(1, 230), lv.ModifyCol(2, 110), lv.ModifyCol(3, "AutoHdr")
-    lv.Opt("+Redraw")
+    for c in chosen {
+        if (c = "*" || i >= slots.Length)
+            continue
+        found := false
+        for m in list
+            if (c = m.name || c = m.hwid)
+                found := true
+        if found
+            continue
+        sl := slots[++i]
+        sl.Text := c, sl.Value := 1
+        UiSetDesc(sl, T("scr.off"))
+        names.Push(c)
+        w.SetOff(sl, false)
+    }
+    while (i < slots.Length)
+        w.SetOff(slots[++i], true)
+    w.screenNames := names
 }
 
-; names of the checked screens (strips the "(not connected)" suffix)
-CheckedScreens(lv) {
-    out := [], row := 0
-    while (row := lv.GetNext(row, "Checked")) {
-        name := lv.GetText(row, 1)
-        if (lv.GetText(row, 2) = "" && RegExMatch(name, "^(.*) \([^()]*\)$", &m))
-            name := m[1]
-        out.Push(name)
-    }
+; names of the ticked screens
+CheckedScreens(w) {
+    out := []
+    for i, c in w.screens
+        if (i <= w.screenNames.Length && c.Value)
+            out.Push(w.screenNames[i])
     return out
 }
 
@@ -118,80 +155,85 @@ OnDisplayChange(*) {
 }
 RefreshScreenLists() {
     Log("screens", "screens changed: " ScreensDesc())
-    for g in [FirstGui, SetGui]
-        if g
-            try FillScreenList(g["Screens"], CheckedScreens(g["Screens"]))
+    for w in [FirstGui, SetGui]
+        if w
+            try {
+                FillScreens(w, CheckedScreens(w))
+                SyncPlainControls(w)
+                w.Layout(w.dpi)
+                fs := w.FrameSize(w.dpi)
+                DllCall("SetWindowPos", "ptr", w.g.Hwnd, "ptr", 0, "int", 0, "int", 0, "int", fs.w, "int", fs.h, "uint", 0x16)
+            }
 }
 
-SyncPlainControls(g) {
-    on := g["Plain"].Value
+; ---------------------------------------------------------------- shared pieces
+SyncPlainControls(w) {
+    g := w.g, on := g["Plain"].Value
     g["PlainAll"].Enabled := on, g["PlainSome"].Enabled := on
-    g["Screens"].Enabled := on && g["PlainSome"].Value
+    some := on && g["PlainSome"].Value
+    for c in w.screens
+        c.Enabled := some
 }
 
-AddClickOptions(g, s, x0 := 8) {
-    g.AddCheckbox("vAlt xm+" x0 " y+8 w" (UiW - x0) (s.AltClick ? " Checked" : ""), T("opt.alt"))
-    g.AddCheckbox("vPlain xm+" x0 " y+6 w" (UiW - x0) (s.PlainClick ? " Checked" : ""), T("opt.plain"))
-        .OnEvent("Click", (c, *) => SyncPlainControls(c.Gui))
+; card with Alt+click, plain click (all screens or chosen screens)
+AddClickOptions(w, st) {
     all := false
-    for v in s.PlainScreens
+    for v in st.PlainScreens
         if (v = "*")
             all := true
-    g.AddRadio("vPlainAll xm+" (x0 + 22) " y+6 Group w" (UiW - x0 - 22) (all ? " Checked" : ""), T("opt.all"))
-        .OnEvent("Click", (c, *) => SyncPlainControls(c.Gui))
-    g.AddRadio("vPlainSome xm+" (x0 + 22) " y+4 w" (UiW - x0 - 22) (all ? "" : " Checked"), T("opt.chosen"))
-        .OnEvent("Click", (c, *) => SyncPlainControls(c.Gui))
+    w.CardBegin()
+    w.ToggleRow(T("opt.alt"), T("opt.alt.d"), st.AltClick, "vAlt")
+    w.Divider()
+    w.ToggleRow(T("opt.plain"), T("opt.plain.d"), st.PlainClick, "vPlain").OnEvent("Click", (*) => SyncPlainControls(w))
+    w.RadioRow(T("opt.all"), all, 0, "vPlainAll Group").OnEvent("Click", (*) => SyncPlainControls(w))
+    w.RadioRow(T("opt.chosen"), !all, 0, "vPlainSome").OnEvent("Click", (*) => SyncPlainControls(w))
+    w.screens := w.CheckGrid(ScreenSlots, 28)
+    w.CardEnd()
     chosen := []
-    for v in s.PlainScreens
+    for v in st.PlainScreens
         if (v != "*")
             chosen.Push(v)
-    AddScreenList(g, chosen, "vScreens xm+" (x0 + 40) " y+4")
-    SyncPlainControls(g)
+    FillScreens(w, chosen)
+    SyncPlainControls(w)
 }
 
-ReadClickOptions(g, s) {
-    s.AltClick := g["Alt"].Value
-    s.PlainClick := g["Plain"].Value
-    s.PlainScreens := g["PlainAll"].Value ? ["*"] : CheckedScreens(g["Screens"])
-}
-
-AddHeader(g, title) {
-    try g.AddPicture("xm ym w40 h40 Icon1", IconFile())
-    g.SetFont("s13 w600")
-    g.AddText("x+12 yp+8", title)
-    g.SetFont("s9 w400")
+ReadClickOptions(w, st) {
+    g := w.g
+    st.AltClick := g["Alt"].Value
+    st.PlainClick := g["Plain"].Value
+    st.PlainScreens := g["PlainAll"].Value ? ["*"] : CheckedScreens(w)
 }
 
 ; ---------------------------------------------------------------- first run
-; Shows the consent dialog. Nothing is changed (no hook, no settings file, no startup entry)
-; until the user clicks Start. onStart is called after the settings are saved.
+; Shows the welcome window. Nothing is changed (no hook, no settings file, no startup entry)
+; until the user selects Start. onStart is called after the settings are saved.
 FirstRunShow(onStart, onCancel) {
     global FirstGui
-    g := NewDialog(T("fr.title"))
-    FirstGui := g
-    AddHeader(g, T("fr.title"))
-    g.AddText("xm y+16 w" UiW, T("fr.intro"))
-    g.AddText("xm y+12 w" UiW, T("fr.choose"))
-    AddClickOptions(g, S)
-    ; installed by the installer without its "start with Windows" choice: start unchecked
+    w := UiWin(T("fr.title"), 620)
+    FirstGui := w
+    w.Header(T("fr.title"))
+    w.Para(T("fr.intro"))
+    w.Heading(T("fr.choose"))
+    AddClickOptions(w, S)
+    ; installed by the installer without its "start with Windows" choice: start unticked
     installedNoRun := FileExist(A_ScriptDir "\unins000.exe") && RunEntryGet() = ""
-    g.AddCheckbox("vStartup xm+8 y+10 w" (UiW - 8) (installedNoRun ? "" : " Checked"), T("opt.startup"))
-    g.SetFont("cGray")
-    g.AddText("xm y+14 w" UiW, T("fr.note"))
-    g.SetFont("cDefault")
-    g.AddButton("vStart xm+" (UiW - 230) " y+16 w110 Default", T("fr.start")).OnEvent("Click", Confirm)
-    g.AddButton("x+10 w110", T("fr.cancel")).OnEvent("Click", Cancel)
-    g.OnEvent("Close", Cancel)
-    g.OnEvent("Escape", Cancel)
-    g.Show("AutoSize Center")
+    w.CardBegin()
+    w.ToggleRow(T("opt.startup"), T("opt.startup.d"), !installedNoRun, "vStartup")
+    w.CardEnd()
+    w.Para(T("fr.note"), "small")
+    w.FootButton(T("fr.start"), true, "vStart").OnEvent("Click", Confirm)
+    w.FootButton(T("fr.cancel")).OnEvent("Click", Cancel)
+    w.g.OnEvent("Close", Cancel)
+    w.g.OnEvent("Escape", Cancel)
+    w.Open()
     Log("firstrun", "first-run dialog shown (" LangCode() ")")
 
     Confirm(*) {
         global FirstGui
-        ReadClickOptions(g, S)
-        S.StartWithWindows := g["Startup"].Value
+        ReadClickOptions(w, S)
+        S.StartWithWindows := w.g["Startup"].Value
         S.Enabled := true
-        g.Destroy(), FirstGui := 0
+        w.Destroy(), FirstGui := 0
         SettingsSave()
         Log("firstrun", Format("confirmed: Alt+click {}, plain click {}, start with Windows {}"
             , S.AltClick ? "on" : "off", S.PlainClick ? PlainDesc() : "off", S.StartWithWindows ? "on" : "off"))
@@ -201,95 +243,98 @@ FirstRunShow(onStart, onCancel) {
     }
     Cancel(*) {
         global FirstGui
-        g.Destroy(), FirstGui := 0
+        w.Destroy(), FirstGui := 0
         onCancel()
     }
 }
 
 ; ---------------------------------------------------------------- settings
-SettingsShow(tab := 1) {
+SettingsShow(page := 1) {
     global SetGui
     if SetGui {
-        SetGui.Show()
+        SetGui.Front()
         return
     }
-    g := NewDialog(T("set.title"))
-    SetGui := g
-    tabs := g.AddTab3("vTabs xm ym w" (UiW + 24) " h440", StrSplit(T("set.tabs"), "|"))
+    pk := IsPackaged()
+    w := UiWin(T("set.title"), 680)
+    SetGui := w
+    w.Header(T("set.head"))
+    w.Nav(StrSplit(T("set.tabs"), "|"))
 
     ; -- General
-    tabs.UseTab(1)
-    g.AddCheckbox("vEnabled xm+12 y+12 w" UiW (S.Enabled ? " Checked" : ""), T("opt.enabled"))
-    AddClickOptions(g, S, 12)
-    pk := IsPackaged()
-    g.AddCheckbox("vStartup xm+12 y+12 w" (UiW - 12), T("opt.startup"))
+    w.UsePage(1)
+    w.CardBegin()
+    w.ToggleRow(T("opt.enabled"), T("opt.enabled.d"), S.Enabled, "vEnabled")
+    w.Divider()
     if pk {
         st := StoreStartupState()
-        g["Startup"].Value := st = 2 || st = 4
-        g.SetFont("cGray")
-        g.AddText("xm+34 y+4 w" (UiW - 34), T("set.startup.store"))
-        g.SetFont("cDefault")
-        g.AddButton("xm+34 y+4", T("set.startup.open")).OnEvent("Click", (*) => Run("ms-settings:startupapps"))
+        w.ToggleRow(T("opt.startup"), T("set.startup.store"), st = 2 || st = 4, "vStartup")
+        w.ButtonRow(T("set.startup.open")).OnEvent("Click", (*) => Run("ms-settings:startupapps"))
     } else
-        g["Startup"].Value := S.StartWithWindows || S.AdminMode
-    g.AddText("xm+12 y+16", T("opt.lang"))
-    langs := [T("opt.lang.auto"), "English", "Français"]
-    g.AddDropDownList("vLang x+8 yp-3 w220 Choose" (S.Language = "en" ? 2 : S.Language = "fr" ? 3 : 1), langs)
+        w.ToggleRow(T("opt.startup"), T("opt.startup.d"), S.StartWithWindows || S.AdminMode, "vStartup")
+    w.CardEnd()
+    w.Heading(T("set.clicks"))
+    AddClickOptions(w, S)
 
     ; -- Game guard
-    tabs.UseTab(2)
-    g.AddText("xm+12 y+12 w" UiW, T("set.guard.intro"))
-    g.AddText("xm+12 y+12 w" UiW, T("set.guard.exes"))
-    g.AddEdit("vGameExes xm+12 y+4 w" UiW " r6 -Wrap HScroll", Join(S.GameExes, "`n"))
-    g.AddText("xm+12 y+10 w" UiW, T("set.guard.paths"))
-    g.AddEdit("vGamePaths xm+12 y+4 w" UiW " r8 -Wrap HScroll", Join(S.GamePaths, "`n"))
-    g.AddButton("xm+12 y+8", T("set.guard.reset")).OnEvent("Click", ResetGuard)
+    w.UsePage(2)
+    w.Para(T("set.guard.intro"))
+    w.Para(T("set.guard.why"), "small")
+    w.Field(T("set.guard.exes"), T("set.guard.exes.d"), Join(S.GameExes, "`r`n"), 3, "vGameExes")
+    w.Field(T("set.guard.paths"), T("set.guard.paths.d"), Join(S.GamePaths, "`r`n"), 6, "vGamePaths")
+    w.Button(T("set.guard.reset")).OnEvent("Click", ResetGuard)
 
     ; -- Advanced
-    tabs.UseTab(3)
-    g.AddText("xm+12 y+14", T("opt.arm"))
-    g.AddEdit("vArm x+8 yp-3 w60 Number", Round(S.ArmMs / 1000))
-    g.AddUpDown("Range2-30", Round(S.ArmMs / 1000))
-    g.AddCheckbox("vLogging xm+12 y+14 w" UiW (S.Logging ? " Checked" : ""), T("opt.logging", S.LogKeepDays))
-    g.AddButton("xm+30 y+6", T("set.logs")).OnEvent("Click", (*) => OpenLogFolder())
-    if !pk {
-        g.AddCheckbox("vAdmin xm+12 y+18 w" UiW (S.AdminMode ? " Checked" : ""), T("set.admin"))
-            .OnEvent("Click", (c, *) => SyncAdmin(c.Gui))
-        g.SetFont("cGray")
-        g.AddText("xm+30 y+4 w" (UiW - 18), T("set.admin.note"))
-        g.SetFont("cDefault")
-        SyncAdmin(g)
-    } else {
-        g.SetFont("cGray")
-        g.AddText("xm+12 y+18 w" UiW, T("set.admin.store"))
-        g.SetFont("cDefault")
-    }
+    w.UsePage(3)
+    w.CardBegin()
+    w.TitleRow(T("opt.lang"), T("opt.lang.d"))
+    w.RadioRow(T("opt.lang.auto"), S.Language != "en" && S.Language != "fr", 0, "vLangAuto Group", true)
+    w.RadioRow("English", S.Language = "en", 0, "vLangEn", true)
+    w.RadioRow("Français", S.Language = "fr", 0, "vLangFr", true)
+    w.CardEnd()
+    w.CardBegin()
+    w.TitleRow(T("opt.arm"), T("opt.arm.d"))
+    sec := Round(S.ArmMs / 1000)
+    w.SliderRow(2, 30, sec, T("opt.seconds", sec), "vArm").OnEvent("Change", (c, *) => UiCtl[c.Hwnd].label.Text := T("opt.seconds", c.Value))
+    w.CardEnd()
+    w.CardBegin()
+    w.ToggleRow(T("opt.logging"), T("opt.logging.d", S.LogKeepDays), S.Logging, "vLogging")
+    w.ButtonRow(T("set.logs")).OnEvent("Click", (*) => OpenLogFolder())
+    w.CardEnd()
+    w.CardBegin()
+    if !pk
+        w.ToggleRow(T("set.admin"), T("set.admin.d"), S.AdminMode, "vAdmin").OnEvent("Click", (*) => SyncAdmin(w))
+    else
+        w.TitleRow(NoAmp(T("set.admin")), T("set.admin.store"))
+    w.CardEnd()
 
-    tabs.UseTab()
-    tabs.GetPos(, &tabY, , &tabH)          ; buttons go below the tab control, whichever tab was filled last
-    g.AddButton("vOk xm+" (UiW - 324) " y" (tabY + tabH + 12) " w110 Default", T("set.ok")).OnEvent("Click", (*) => Apply(true))
-    g.AddButton("x+8 w110", T("set.cancel")).OnEvent("Click", Close)
-    g.AddButton("vApply x+8 w110", T("set.apply")).OnEvent("Click", (*) => Apply(false))
-    g.OnEvent("Close", Close)
-    g.OnEvent("Escape", Close)
-    tabs.Choose(tab)
-    g.Show("AutoSize Center")
+    w.FootButton(T("set.ok"), true, "vOk").OnEvent("Click", (*) => Apply(true))
+    w.FootButton(T("set.cancel")).OnEvent("Click", Close)
+    w.FootButton(T("set.apply"), false, "vApply").OnEvent("Click", (*) => Apply(false))
+    w.g.OnEvent("Close", Close)
+    w.g.OnEvent("Escape", Close)
+    if !pk
+        SyncAdmin(w)
+    w.ThemeScrollbars()
+    w.ShowPage(page)
+    w.Open()
 
     ResetGuard(*) {
-        g["GameExes"].Value := Join(DefaultGameExes, "`n")
-        g["GamePaths"].Value := Join(DefaultGamePaths, "`n")
+        w.g["GameExes"].Value := Join(DefaultGameExes, "`r`n")
+        w.g["GamePaths"].Value := Join(DefaultGamePaths, "`r`n")
     }
     Close(*) {
         global SetGui
-        g.Destroy(), SetGui := 0
+        w.Destroy(), SetGui := 0
     }
     Apply(close) {
         global SetGui
+        g := w.g
         oldLang := LangCode(), wasOn := S.Enabled
         S.Enabled := g["Enabled"].Value
-        ReadClickOptions(g, S)
+        ReadClickOptions(w, S)
         S.StartWithWindows := g["Startup"].Value
-        S.Language := ["auto", "en", "fr"][g["Lang"].Value]
+        S.Language := g["LangEn"].Value ? "en" : g["LangFr"].Value ? "fr" : "auto"
         S.GameExes := SplitList(g["GameExes"].Value)
         S.GamePaths := SplitList(g["GamePaths"].Value)
         S.ArmMs := Clamp(Number0(g["Arm"].Value), 2, 30) * 1000
@@ -305,7 +350,7 @@ SettingsShow(tab := 1) {
         if S.Enabled
             EngineStart()
         if !pk
-            try g["Admin"].Value := S.AdminMode
+            try g["Admin"].Value := S.AdminMode, SyncAdmin(w)
         if (oldLang != LangCode())
             TrayBuild()
         else
@@ -316,37 +361,40 @@ SettingsShow(tab := 1) {
         if (!pk && S.AdminMode && !A_IsAdmin && err = "")
             SetTimer(HandOverToAdminTask, -200)
         if (close || oldLang != LangCode()) {
-            g.Destroy(), SetGui := 0
-            if (!close)
-                SettingsShow(3)
+            p := w.page
+            w.Destroy(), SetGui := 0
+            if !close
+                SettingsShow(p)
         }
     }
 }
 
-SyncAdmin(g) {
-    ; in admin mode the task starts the app with Windows, so "start with Windows" is implied
-    if g["Admin"].Value
+; in admin mode the task starts the app with Windows, so "start with Windows" is implied
+SyncAdmin(w) {
+    g := w.g, adm := g["Admin"].Value
+    if adm
         g["Startup"].Value := 1
-    g["Startup"].Enabled := !g["Admin"].Value
+    g["Startup"].Enabled := !adm
+    UiSetDesc(g["Startup"], T(adm ? "opt.startup.admin" : "opt.startup.d"))
 }
 
 ; ---------------------------------------------------------------- about
 AboutShow() {
     global AboutGui
     if AboutGui {
-        AboutGui.Show()
+        AboutGui.Front()
         return
     }
-    g := NewDialog(T("about.title"))
-    AboutGui := g
-    AddHeader(g, "Taskbar Pull")
-    g.AddText("xm y+16 w380", T("about.text", AppVersion, IsPackaged() ? T("about.store") : "", A_AhkVersion))
-    g.AddText("xm y+12", T("about.site"))
-    g.AddLink("xm y+4", '<a href="' ProjectUrl '">' ProjectUrl '</a>')
-    g.AddButton("xm+270 y+16 w110 Default", "OK").OnEvent("Click", AboutClose)
-    g.OnEvent("Close", AboutClose)
-    g.OnEvent("Escape", AboutClose)
-    g.Show("AutoSize Center")
+    w := UiWin(T("about.title"), 460)
+    AboutGui := w
+    w.Header("Taskbar Pull", T("about.version", AppVersion) (IsPackaged() ? T("about.store") : ""), 48, 96)
+    w.Para(T("about.desc"))
+    w.Para(T("about.licence"), "small")
+    w.Link(RegExReplace(ProjectUrl, "^https?://")).OnEvent("Click", (*) => Run(ProjectUrl))
+    w.FootButton(T("about.ok"), true).OnEvent("Click", AboutClose)
+    w.g.OnEvent("Close", AboutClose)
+    w.g.OnEvent("Escape", AboutClose)
+    w.Open()
 }
 AboutClose(*) {
     global AboutGui

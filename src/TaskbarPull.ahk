@@ -30,6 +30,7 @@ SetWorkingDir(A_ScriptDir)
 #Include lib\Lang.ahk
 #Include lib\Engine.ahk
 #Include lib\Startup.ahk
+#Include lib\Theme.ahk
 #Include lib\Ui.ahk
 
 global MSG_SHOW := 0x8001, MSG_QUIT := 0x8002   ; WM_APP + 1, + 2: sent by a second launch / the uninstaller

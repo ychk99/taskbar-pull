@@ -2,6 +2,24 @@
 
 All notable changes to Taskbar Pull. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.1.0 - 2026-12-14
+
+### Changed
+- A new look for the welcome window, the settings and the About box, in the style of Windows 11.
+  They follow the light or dark mode and the accent colour of Windows, use the Mica material on
+  Windows 11, and are sharp at every display scaling, including after a move to a screen with a
+  different scaling.
+- Settings are grouped in cards under clear headings, with switches for each option and a slider
+  for the wait time. Tabs at the top lead to the General, Game guard and Advanced pages (Ctrl+Tab
+  works too), and every option can be reached with the keyboard.
+- Screens are listed in plain words: their name, where they are (for example "Left of the main
+  screen") and their scaling.
+- The windows and their taskbar buttons show the Taskbar Pull icon.
+- The menu of the notification-area icon follows the dark mode of Windows.
+- Clearer wording in English and French. The About box shows the version, a short description,
+  the licence and the project link.
+- After a change of language, the settings window opens again on the page you were on.
+
 ## 1.0.1 - 2026-12-13
 
 ### Fixed

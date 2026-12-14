@@ -23,7 +23,9 @@ Hold **Alt** and click a window's button on a taskbar (or, if you switch it on, 
 
 Placement:
 
-- **Maximized windows stay maximized** on the new screen.
+- **Maximized windows** open maximized on the new screen, and come back there after you minimize
+  and reopen them or restore them down, also for apps that put back their old position while their
+  scaling changes (Visual Studio Code, Discord and other Electron apps, for example).
 - **Other windows keep a proportional size and position**, even between screens with different
   scaling (for example 150 % and 250 %), and always end up fully on the screen.
 
@@ -37,17 +39,15 @@ Everything else on the taskbar keeps its normal Windows behaviour.
 
 ## Screenshots
 
-*(placeholders — pick the ones to show before publishing)*
+The windows follow the light or dark mode of Windows.
 
-- `docs/screenshots/first-run-en-native.png` — first-run dialog
-- `docs/screenshots/settings-1-en-native.png` — settings, General tab
-- `docs/screenshots/settings-2-en-native.png` — settings, Game guard tab
-- `docs/screenshots/settings-3-en-native.png` — settings, Advanced tab (admin mode)
-- `docs/screenshots/tray-menu-en-native.png` — tray menu
-- `docs/screenshots/*-store.png` — the Microsoft Store version's dialogs (no admin mode)
-- `docs/demo.gif` — a window pulled from one screen to another *(to record)*
+| Light mode | Dark mode |
+|---|---|
+| ![Settings, General page, light mode](docs/screenshots/settings-general-en-light.png) | ![Settings, General page, dark mode](docs/screenshots/settings-general-en-dark.png) |
+| ![Welcome window, light mode](docs/screenshots/first-run-en-light.png) | ![Welcome window, dark mode](docs/screenshots/first-run-en-dark.png) |
 
-French versions use `-fr-` instead of `-en-`; `-native` files are at 150 % scaling, `-100` files at 100 %.
+More in [docs/screenshots](docs/screenshots): the Game guard and Advanced pages and the About box,
+in English and French (`-fr-` instead of `-en-`), light and dark, at 100 % scaling.
 
 ## Install
 
@@ -61,9 +61,9 @@ Pick one:
   Store's own startup setting and has no admin mode (see below).
 - **Portable** — unzip `TaskbarPull-<version>-portable.zip` anywhere and run `TaskbarPull.exe`.
 
-On first start, a short dialog explains what Taskbar Pull does and lets you choose Alt+click,
+On first start, a welcome window explains what Taskbar Pull does and lets you choose Alt+click,
 plain click (all screens or chosen screens) and start with Windows. **Nothing changes until you
-click Start.**
+select Start.**
 
 ### Why the exe is called TaskbarPull.exe but says "AutoHotkey"
 
@@ -89,12 +89,12 @@ Double-clicking the icon, or starting Taskbar Pull again from the Start menu, op
 |---|---|---|
 | Enabled | on | Same as the tray menu item. |
 | Alt+click | on | Alt+click on a taskbar button pulls the window. |
-| Plain click | off | All screens (including screens connected later), or only the screens you tick. The list shows the connected screens by monitor name and refreshes when screens are connected or removed; ticked screens that are not connected stay in the list. |
+| Plain click | off | All screens (including screens connected later), or only the screens you tick. The list shows each connected screen by name, with where it is (for example "Left of the main screen") and its scaling, and refreshes when screens are connected or removed; ticked screens that are not connected are still listed. |
 | Start with Windows | on | Installer/portable: a `Taskbar Pull` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. Store: the package's startup task (Settings > Apps > Startup). |
 | Language | automatic | English or French; automatic follows the Windows display language. |
 | Game guard | see below | Editable lists of game programs and game folders. |
-| Wait for the window or thumbnail pick | 8 s | How long a click waits for the window to come forward or for a thumbnail pick. |
-| Write a log | on | One file per day, kept 14 days. |
+| Wait time | 8 s | How long a click waits for the window to come forward or for a thumbnail pick (2 to 30 s). |
+| Keep a log | on | One file per day, kept 14 days. |
 | Admin mode | off | Not in the Store version; see below. |
 
 Settings are stored in `%APPDATA%\Taskbar Pull\settings.ini` and logs in
@@ -163,8 +163,8 @@ and the official AutoHotkey 2.0.31 download, and report the false positive to yo
 - The window can show for a split second on its old screen before it moves.
 - Windows of apps running as administrator can be moved only in admin mode (not in the Store version).
 - Touch taps on a taskbar may arrive as touch input rather than mouse clicks and were not tested.
-- An Alt+click on an empty part of a taskbar, the Start button or a tray icon waits up to the arm time
-  (8 s) for a window to come forward (for example via Win+number); Alt+Tab, Task View or a click
+- An Alt+click on an empty part of a taskbar, the Start button or a tray icon waits up to the wait time
+  (8 s by default) for a window to come forward (for example via Win+number); Alt+Tab, Task View or a click
   elsewhere cancels it.
 - The thumbnail flyout is recognised by its window class and empty title; a future Windows update
   that changes it would make thumbnail picks cancel the request (the log shows `[cancel]` lines).
@@ -185,13 +185,15 @@ signs it), winget manifest draft, `SHA256SUMS.txt`. `build\tools\make-icons.py` 
 Pushing a tag `v1.2.3` runs `.github/workflows/release.yml`, which builds everything on
 `windows-latest` and attaches it to a **draft** release.
 
-Tests (`tests\`) drive the real desktop with simulated input and only run while you are idle; see
+The click and settings tests (`tests\`) drive the real desktop with simulated input and only run
+while you are idle; the engine and window tests run with code only. See
 [docs/TESTING.md](docs/TESTING.md). Release steps (GitHub, winget, Microsoft Store) are in
 [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Privacy
 
-Taskbar Pull collects nothing and never connects to the internet; settings and logs stay on your PC.
+Taskbar Pull collects nothing and never connects to the internet; settings and logs are kept on your
+PC only.
 See the [privacy policy](docs/privacy.md).
 
 ## Licence

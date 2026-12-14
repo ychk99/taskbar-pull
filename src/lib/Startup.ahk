@@ -121,14 +121,16 @@ CurrentSid() {
 AdminTaskSet(on) {
     action := on ? "create" : "delete"
     if A_IsAdmin
-        return AdminTaskCommand(action, CurrentUser(), CurrentSid()) = 0 ? "" : "Task Scheduler error (see the log)"
+        return AdminTaskCommand(action, CurrentUser(), CurrentSid()) = 0 ? "" : T("set.admin.error")
     cmd := AppCommandArgs('/admin-task ' action ' "' CurrentUser() '" "' CurrentSid() '"')
     try {
         code := RunWait("*RunAs " cmd)
     } catch {
         return T("set.admin.cancelled")
     }
-    return code = 0 ? "" : "Task Scheduler error " code " (see the log)"
+    if code
+        Log("admin", "admin-mode task helper exit code " code)
+    return code = 0 ? "" : T("set.admin.error")
 }
 
 AdminTaskRun() {
