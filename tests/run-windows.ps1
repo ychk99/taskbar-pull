@@ -10,7 +10,7 @@
   -Keys also walks the Tab order and the access keys with posted key messages; this gives the test
   window the focus inside its own process, so use it only on a PC nobody is using.
   -Shots copies the pictures taken at the screen's own scaling into that folder. -SampleNames shows the
-  screens as "Monitor 1", "Monitor 2"... (Windows display numbers) instead of their models, for the pictures.
+  screens as "Monitor 1", "Monitor 2"... from left to right instead of their models, for the pictures.
   Results go to -Out (default dist\test-windows); exit code 0 = no problem found.
 #>
 param(
@@ -31,11 +31,11 @@ Copy-Item "$AppDir\lib\*.ahk" "$Test\lib" -Force
 Copy-Item "$AppDir\assets\*.ico" "$Test\assets" -Force
 Copy-Item "$PSScriptRoot\ui-preview.ahk" $Test -Force
 if ($SampleNames) {
-    # the test copy of lib\Ui.ahk names each screen after its Windows display number instead of its model
+    # the test copy of lib\Ui.ahk names the screens Monitor 1, Monitor 2... from left to right instead of by model
     $ui = [IO.File]::ReadAllText("$Test\lib\Ui.ahk")
     $line = [regex]::Match($ui, '(?m)^ScreenLabel\(m\) => [^\r\n]*').Value
     if (!$line) { throw 'ScreenLabel not found in lib\Ui.ahk' }
-    $ui = $ui.Replace($line, 'ScreenLabel(m) => "Monitor " (RegExMatch(m.gdi, "\d+$", &d) ? d[0] : "?")')
+    $ui = $ui.Replace($line, "ScreenLabel(m) {`r`n    for i, x in ScreenList()`r`n        if (x.gdi = m.gdi)`r`n            return `"Monitor `" i`r`n    return `"Monitor`"`r`n}")
     [IO.File]::WriteAllText("$Test\lib\Ui.ahk", $ui, (New-Object System.Text.UTF8Encoding $true))
 }
 $Out = (Resolve-Path $Out).Path

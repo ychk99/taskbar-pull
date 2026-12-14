@@ -84,7 +84,7 @@ well; `-Keys` also walks the Tab order and the access keys (Alt+letter) with pos
 gives the test window the focus inside its own process, so use it only on a PC nobody is using.
 `-Shots docs\screenshots` copies the pictures taken at the screen's own scaling there; the pictures in
 `docs\screenshots` come from a 1920x1080 screen at 100 %, taken with `-SampleNames`, which shows the
-screens as "Monitor 1", "Monitor 2"... (their Windows display numbers) instead of their models. The
+screens as "Monitor 1", "Monitor 2"... from left to right instead of their models. The
 pictures show each window as it opens with the mouse: no access-key underlines.
 
 ## Engine cases (`run-engine.ps1`)
@@ -116,18 +116,24 @@ focus and are cloaked (`-Visible` draws them); the prompt window is invisible an
 
 ## Results of 1.1.0 (14 Dec 2026)
 
-- Engine cases on the 1.1.0 build: 12 of 12 pass on PC 1 (3840x2160 at 200 % to 2560x1440 at 150 %)
-  and on PC 2 (1920x1080 at 100 % to 3840x2160 at 200 %, session locked).
-- Window cases: 0 problems in every run. PC 2: 4 runs (English and French, light and dark) on the
-  1920x1080 screen at 100 % with the Tab and access-key walk, and 20 runs on the 3840x2160 screen at
-  200 % and laid out for 125 %, 150 %, 175 % and 250 %. PC 1: 16 runs at 150 % and laid out for 125 %,
-  175 % and 250 %.
+- Engine cases on the final 1.1.0 build: 12 of 12 pass on PC 1 (3840x2160 at 200 % to 2560x1440 at
+  150 %) and on PC 2 (1920x1080 at 100 % to 3840x2160 at 200 %).
+- Window cases on the final build: 0 problems. PC 1: 16 runs at 150 % and laid out for 125 %, 175 %
+  and 250 %. PC 2: 20 runs at 200 % and laid out for 125 %, 150 %, 175 % and 250 %.
+- Click cases on PC 1: all 15 pass on the final build. With the first 1.1.0 build, 5 and 5e failed
+  in some runs: Windows did not report the window that the thumbnail click brought forward, so it
+  was not moved. The engine now also checks the foreground itself once the thumbnails were in front;
+  5 and 5e then passed in 3 rounds in a row and in the full run.
+- Settings cases on PC 1, with the stand-ins: FirstRun, Settings (saved, shown again after a restart,
+  start with Windows on and off), Tray (English and French) and Keys (the welcome window, the
+  settings window and the About box opened with the mouse show no access-key underlines; with Alt
+  held down they show them) all pass.
+- Click cases and settings cases on PC 2: not run, the PC was in use and then locked.
 - The access-key walk of a first build found that the access key of a label on a hidden page reached
   the next shown control (the OK button). Access keys now only reach controls that are shown, and the
   walk checks it ("a key of a hidden page" does nothing).
 - PrintWindow does not capture Mica: in the pictures the header shows the colour Windows uses when the
   window is not active.
-- Click cases and settings cases: not run (they need a PC nobody is using and that is not locked).
 
 ## Results of 1.0.1 (13-14 Dec 2026)
 
