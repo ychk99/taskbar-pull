@@ -1,10 +1,11 @@
 # Testing Taskbar Pull
 
-Four test scripts in `tests\` check a build. Run them with Windows PowerShell 5.1 on a PC with at
+Five test scripts in `tests\` check a build. Run them with Windows PowerShell 5.1 on a PC with at
 least two screens, each with its own taskbar:
 
 ```powershell
 powershell -File tests\run-engine.ps1  -AppDir dist\stage\TaskbarPull        # engine cases, code only
+powershell -File tests\run-touch.ps1   -AppDir dist\stage\TaskbarPull        # taskbar taps, code only
 powershell -File tests\run-windows.ps1 -AppDir dist\stage\TaskbarPull        # windows, code only
 powershell -File tests\run-cases.ps1   -AppDir dist\stage\TaskbarPull        # click cases, real input
 powershell -File tests\run-ui.ps1      -AppDir dist\stage\TaskbarPull -Steps FirstRun,Settings,Tray,Keys
@@ -14,6 +15,12 @@ powershell -File tests\run-ui.ps1      -AppDir dist\stage\TaskbarPull -Steps Fir
   activated or shown on screen, and the PC's own Taskbar Pull and settings are left alone, so these
   run on a locked PC or while someone uses it. They do not start while a game or a full-screen app
   is in front.
+- **Touch** (`run-touch.ps1`) uses the bounds of visible Windows 11 taskbar buttons. It checks
+  tap recognition, swipes, long presses, duplicate mouse events, display changes and screen
+  selection without sending input or moving windows. During a native touch stream it also
+  uses the virtual touchscreen descriptor to test in-memory single and multiple contacts.
+  On a locked desktop it checks that the lock screen cannot trigger a pull, then tests the
+  app button bounds and target display separately. It reports the unavailable gesture tests.
 - **Real desktop** (`run-cases.ps1`, `run-ui.ps1`): the click cases send real input (SendInput) and the
   settings cases open the app's windows on screen, so both only run while nobody uses the PC:
   `tests\harness.ps1` waits until the PC has been idle for 2 minutes and no game or full-screen app is
@@ -113,6 +120,19 @@ focus and are cloaked (`-Visible` draws them); the prompt window is invisible an
   at 200 % to its left.
 - **PC 2**: Windows 11 (build 26300), a 3840x2160 screen at 200 % (main) and a 1920x1080 screen at
   100 % to its left.
+
+## Results of 1.1.1 (17 Dec 2026)
+
+- Both PCs passed the 12 engine cases and 20 window layout runs. The installer preserved
+  their settings and admin startup configuration. The installed files matched the build.
+- On PC 1, all three taskbars passed 21 checks each without a connected touch device.
+  During development, a live virtual touchscreen provided the descriptor for three additional
+  report tests per taskbar, including rejection of multi-finger gestures.
+- The final installed build handled a native Windows touch on the secondary taskbar. The first
+  tap on a new virtual touchscreen restored a minimized test window from the 150% display and
+  moved it fully onto the 3200 × 2136 display at 250%. The mouse pointer did not move.
+- PC 2 was locked. Four checks passed per taskbar, including rejection of touches on the lock
+  screen. A live remote touch was not tested on that PC.
 
 ## Results of 1.1.0 (14 Dec 2026)
 

@@ -37,8 +37,8 @@ LangInit() {
     L("opt.alt.d", "Hold Alt and click a window's taskbar button to bring the window to that screen."
         , "Maintenez Alt et cliquez sur le bouton d'une fenêtre dans la barre des tâches pour l'amener sur cet écran.")
     L("opt.plain", "&Plain click", "Clic &simple")
-    L("opt.plain.d", "A simple click on a window's taskbar button brings the window to that screen too."
-        , "Un simple clic sur le bouton d'une fenêtre l'amène aussi sur cet écran.")
+    L("opt.plain.d", "Click or tap a taskbar button to bring the window to that screen."
+        , "Cliquez ou appuyez sur un bouton de la barre des tâches pour afficher la fenêtre sur cet écran.")
     L("opt.all", "On e&very screen, including screens connected later", "Sur t&ous les écrans, y compris ceux branchés plus tard")
     L("opt.chosen", "&Only on these screens", "&Uniquement sur ces écrans")
     L("opt.startup", "Start with &Windows", "Lancer au démarrage de &Windows")

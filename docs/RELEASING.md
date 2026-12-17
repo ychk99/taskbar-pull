@@ -21,8 +21,9 @@
 ## MSIX notes
 
 - Full-trust desktop app (`runFullTrust`), no elevation. Certification notes should say: "Win32
-  desktop app (AutoHotkey interpreter + script). Uses a low-level mouse hook and SetWinEventHook to
-  notice clicks on taskbar buttons, and SetWindowPos to move the clicked window to the screen of that
+  desktop app (AutoHotkey interpreter + script). Uses a low-level mouse hook and SetWinEventHook.
+  When Plain click is enabled, Windows Raw Input also detects virtual touchscreen taps on taskbar
+  buttons. The app uses SetWindowPos to move the selected window to the screen of that
   taskbar. Sends one unassigned key (vkE8) while Alt is held after an Alt+click so the window does
   not enter menu mode; never into full-screen windows or games. The behaviour is explained and
   opt-in on first run (policy 10.2.8)."

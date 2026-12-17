@@ -34,6 +34,9 @@ Triggers:
 - **Alt+click** works on every screen (on by default).
 - **Plain click** (off by default) works on the screens you choose: all screens, including ones
   connected later, or specific screens picked by name in the settings.
+- **Touch** follows Plain click. When streaming with a Windows virtual touchscreen, tap an app
+  button on the remote taskbar to bring its window there. Swipes and long presses keep their
+  usual Windows behaviour.
 
 Everything else on the taskbar keeps its normal Windows behaviour.
 
@@ -146,7 +149,8 @@ of the screen where you click, so each screen needs its own taskbar (Settings > 
 Taskbar > Taskbar behaviours).
 
 **Does it change Explorer or inject into other apps?** No. It watches mouse clicks with a standard
-low-level mouse hook, watches window events with `SetWinEventHook`, and moves windows with
+low-level mouse hook. With Plain click enabled it also recognizes virtual touchscreen taps
+through Windows Raw Input. It watches window events with `SetWinEventHook` and moves windows with
 `SetWindowPos`/`SetWindowPlacement`. Nothing is injected into other processes.
 
 **Why does the window briefly appear on its old screen first?** Windows shows it where it was
@@ -162,7 +166,8 @@ and the official AutoHotkey 2.0.31 download, and report the false positive to yo
 
 - The window can show for a split second on its old screen before it moves.
 - Windows of apps running as administrator can be moved only in admin mode (not in the Store version).
-- Touch taps on a taskbar may arrive as touch input rather than mouse clicks and were not tested.
+- Native tap detection supports the Microsoft virtual touchscreen used by streaming apps such
+  as Artemis with Vibepollo. Other touchscreens can work if Windows sends a mouse click.
 - An Alt+click on an empty part of a taskbar, the Start button or a tray icon waits up to the wait time
   (8 s by default) for a window to come forward (for example via Win+number); Alt+Tab, Task View or a click
   elsewhere cancels it.

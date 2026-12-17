@@ -1,6 +1,6 @@
 # Taskbar Pull – Privacy policy
 
-*Last updated: 2 November 2026 · applies to Taskbar Pull 1.0.0 and later (Microsoft Store, installer and portable versions)*
+*Last updated 17 December 2026 · applies to Taskbar Pull 1.0.0 and later (Microsoft Store, installer and portable versions)*
 
 Taskbar Pull is a free, open-source Windows utility published by Yasser Chkam. This policy explains what the app does with your data. Short version: **nothing leaves your PC.**
 
@@ -12,14 +12,17 @@ Taskbar Pull is a free, open-source Windows utility published by Yasser Chkam. T
 - It has no accounts and asks for no personal details.
 - Nobody, including the developer, receives anything from the app.
 
-## What stays on your PC
+## Local settings and logs
+
+From version 1.1.1, Plain click also detects taps on a virtual touchscreen. Taskbar Pull processes
+touch reports on your PC. It does not save raw touch reports.
 
 Taskbar Pull keeps two kinds of files, only on your own computer:
 
 1. **Settings** (`settings.ini`): your choices, such as Alt+click and plain click, which screens react to a plain click, game exclusions, start with Windows and language.
 2. **Diagnostic logs**: one file per day (`taskbar-pull-YYYY-MM-DD.log`; a day's file that passes about 5 MB continues in a `.log.1` file). Files older than 14 days are deleted automatically (the number of days can be changed in Settings → Advanced), and logging can be switched off there. The logs help you, or the developer if you choose to send them, understand what the app did. Each line can contain:
    - the date and time;
-   - where you clicked (screen coordinates) and the kind of taskbar element clicked;
+   - where you clicked or tapped (screen coordinates) and the type of taskbar element
    - your screen layout (number of screens, their names, size, position and scaling);
    - for windows the app looked at or moved: **the window title**, the program name (for example `notepad.exe`), its process number and whether it runs as administrator, and the window's position and size before and after;
    - when the game guard held back or skipped a key, and why;
@@ -53,7 +56,7 @@ Changes to this policy will be published on this page with a new date. Questions
 
 # Taskbar Pull – Politique de confidentialité
 
-*Dernière mise à jour : 2 novembre 2026 · s'applique à Taskbar Pull 1.0.0 et versions suivantes (Microsoft Store, installateur et version portable)*
+*Mise à jour du 17 décembre 2026 · s'applique à Taskbar Pull 1.0.0 et versions suivantes (Microsoft Store, installateur et version portable)*
 
 Taskbar Pull est un utilitaire Windows gratuit et open source publié par Yasser Chkam. Cette politique explique ce que l'application fait de vos données. En bref : **rien ne quitte votre PC.**
 
@@ -65,14 +68,17 @@ Taskbar Pull est un utilitaire Windows gratuit et open source publié par Yasser
 - Elle n'a pas de compte et ne demande aucune information personnelle.
 - Personne, développeur compris, ne reçoit quoi que ce soit de l'application.
 
-## Ce qui reste sur votre PC
+## Réglages et journaux locaux
+
+Depuis la version 1.1.1, le clic simple détecte aussi les appuis sur un écran tactile virtuel.
+Taskbar Pull traite les données tactiles sur votre PC sans enregistrer les données brutes.
 
 Taskbar Pull conserve deux types de fichiers, uniquement sur votre ordinateur :
 
 1. **Les réglages** (`settings.ini`) : vos choix, comme l'Alt+clic et le clic simple, les écrans qui réagissent au clic simple, les jeux exclus, le démarrage avec Windows et la langue.
 2. **Des journaux de diagnostic** : un fichier par jour (`taskbar-pull-AAAA-MM-JJ.log` ; au-delà d'environ 5 Mo, la journée continue dans un fichier `.log.1`). Les fichiers de plus de 14 jours sont supprimés automatiquement (le nombre de jours se règle dans Réglages → Avancé), et la journalisation peut y être désactivée. Ils servent à comprendre ce que l'application a fait, pour vous ou pour le développeur si vous choisissez de les lui envoyer. Chaque ligne peut contenir :
    - la date et l'heure ;
-   - l'endroit du clic (coordonnées à l'écran) et le type d'élément de la barre des tâches cliqué ;
+   - les coordonnées du clic ou de l'appui et le type d'élément de la barre des tâches
    - la disposition de vos écrans (nombre, noms, taille, position, mise à l'échelle) ;
    - pour les fenêtres examinées ou déplacées : **le titre de la fenêtre**, le nom du programme (par exemple `notepad.exe`), son numéro de processus, s'il tourne en administrateur, et la position et la taille de la fenêtre avant et après ;
    - quand la protection jeux a retenu ou sauté une touche, et pourquoi ;

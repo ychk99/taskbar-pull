@@ -16,6 +16,7 @@ global WinEventCb := 0, Hooks := []
 ; another app's prompt in front during a request (an unlock prompt, for example): the request is kept
 ; until PromptMs after the last click or key in it; once it closes, its window has PromptGoneMs to come forward
 global PromptMs := 30000, PromptGoneMs := 5000
+#Include %A_ScriptDir%\lib\Touch.ahk
 
 EngineInit() {
     for c in ["Shell_TrayWnd", "Shell_SecondaryTrayWnd", "TaskListThumbnailWnd", "XamlExplorerHostIslandWindow"
@@ -45,6 +46,8 @@ EngineStart() {
     LastFg := IsRealWin(fg0) ? fg0 : 0
     Hotkey("~*LButton", (*) => OnClick(), "On")
     EngineOn := true
+    if S.PlainClick
+        TouchStart()
     Log("start", Format("engine on | Alt+click: {} | plain click: {} | arm time {} s | {}"
         , S.AltClick ? "on" : "off", !S.PlainClick ? "off" : PlainDesc()
         , Round(S.ArmMs / 1000, 1), A_IsAdmin ? "elevated (admin mode)" : "not elevated"))
@@ -57,6 +60,7 @@ EngineStop(reason := "") {
     global Hooks, EngineOn
     if !EngineOn
         return
+    TouchStop()
     try Hotkey("~*LButton", "Off")
     for h in Hooks
         DllCall("UnhookWinEvent", "ptr", h)
@@ -94,6 +98,8 @@ OnClick() {
     PM()
     pt := Buffer(8, 0)
     DllCall("GetCursorPos", "ptr", pt)
+    if TouchAlsoMouse(NumGet(pt, 0, "int"), NumGet(pt, 4, "int"))
+        return
     hw := DllCall("WindowFromPoint", "int64", NumGet(pt, 0, "int64"), "ptr")
     ClickAt(NumGet(pt, 0, "int"), NumGet(pt, 4, "int"), hw ? DllCall("GetAncestor", "ptr", hw, "uint", 2, "ptr") : 0, AltDown())
 }
@@ -139,16 +145,23 @@ ClickZone(root, cls) {
     return ""
 }
 
-Arm(kind, x, y, mon, cls) {
-    global Armed, LastFg
+; A tap is recognized on release. Capture the old window on contact, before Explorer acts.
+ClickOrigin() {
     fg := DllCall("GetForegroundWindow", "ptr")
     before := IsRealWin(fg) ? fg : (DllCall("IsWindow", "ptr", LastFg) ? LastFg : 0)
+    return {fg: fg, before: before, beforeMon: before ? MonOfWin(before) : 0, beforeIconic: before ? IsIconic(before) : 0}
+}
+
+Arm(kind, x, y, mon, cls, origin := 0) {
+    global Armed
+    old := origin ? origin : ClickOrigin()
+    before := old.before, fg := old.fg
     Armed := {kind: kind, x: x, y: y, mon: mon, t0: A_TickCount, until: A_TickCount + S.ArmMs, before: before
-        , beforeMon: before ? MonOfWin(before) : 0, beforeIconic: before ? IsIconic(before) : 0, done: false, pending: 0
+        , beforeMon: old.beforeMon, beforeIconic: old.beforeIconic, done: false, pending: 0
         , prompt: 0, promptInput: 0, promptGone: 0, prompts0: PromptWindows()
         , fg: fg, flyout: ClickZone(fg, WinCls(fg)) = "flyout", fgWatch: true}
-    Log("trigger", Format("{} click at ({},{}) on [{}] -> target screen {} | active window: {}"
-        , kind, x, y, cls, MonDesc(mon), before ? WinDesc(before) " on " MonName(Armed.beforeMon) : "none"))
+    Log("trigger", Format("{} at ({},{}) on [{}] -> target screen {} | active window: {}"
+        , origin ? "touch tap" : kind " click", x, y, cls, MonDesc(mon), before ? WinDesc(before) " on " MonName(Armed.beforeMon) : "none"))
     SetTimer(ArmTick, 100)
 }
 
@@ -795,4 +808,3 @@ Join(arr, sep := ", ") {
         s .= (A_Index > 1 ? sep : "") v
     return s
 }
-
