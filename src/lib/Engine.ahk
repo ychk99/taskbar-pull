@@ -719,7 +719,8 @@ OwnSpace(h) {
     return (a = 0 || a = 1) && DllCall("GetDpiFromDpiAwarenessContext", "ptr", c, "uint") ? c : 0
 }
 
-; the rectangle r of a window on screen m in the coordinates of DPI context c, or back from them
+; The rectangle r of a window on screen m in the coordinates of DPI context c, or back from them. As Windows
+; does it: the place and the size are rounded each on its own.
 InSpace(r, c, m, back := false) {
     a := Buffer(40, 0), b := Buffer(40, 0), NumPut("uint", 40, a), NumPut("uint", 40, b), dx := 96, dy := 96
     DllCall("SetThreadDpiAwarenessContext", "ptr", c, "ptr"), DllCall("GetMonitorInfoW", "ptr", m, "ptr", b)
@@ -727,8 +728,8 @@ InSpace(r, c, m, back := false) {
     DllCall("shcore\GetDpiForMonitor", "ptr", m, "int", 0, "uint*", &dx, "uint*", &dy)
     from := RectAt(back ? b : a, 4), to := RectAt(back ? a : b, 4)
     k := dx / DllCall("GetDpiFromDpiAwarenessContext", "ptr", c, "uint"), k := back ? k : 1 / k
-    return {l: to.l + Round((r.l - from.l) * k), t: to.t + Round((r.t - from.t) * k)
-        , r: to.l + Round((r.r - from.l) * k), b: to.t + Round((r.b - from.t) * k)}
+    x := to.l + Round((r.l - from.l) * k), y := to.t + Round((r.t - from.t) * k)
+    return {l: x, t: y, r: x + Round((r.r - r.l) * k), b: y + Round((r.b - r.t) * k)}
 }
 
 ; the screen that most of the rectangle r is on
