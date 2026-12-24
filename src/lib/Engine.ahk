@@ -22,6 +22,7 @@ global PromptMs := 30000, PromptGoneMs := 5000
 ; mouse button is released: PickMs is the limit. The thumbnails close by themselves 0.4 s after the mouse leaves
 ; them. Picked with its button, it must still be in front PickHoldMs later (Windows did not minimize it)
 global PickMs := 300, PickHoldMs := 120
+global MaskLateMs := 60                 ; after a quick click, see StartMask
 global AppButtonAt := TouchButton       ; (root, x, y): is the point on an app button of the taskbar?
 ; windows moved to another screen (window handle -> where they were and where they were put), so that a
 ; window sent back gets its old rectangle again; at most MovedMax windows, windows that are gone are dropped
@@ -203,10 +204,13 @@ ArmTick() {
 ; foreground event comes). Once the thumbnails were in front during the request, the foreground is
 ; also checked here, and an app window that came forward from them is handled as if it had been reported.
 WatchFg(a) {
+    global FgSeen
     fg := DllCall("GetForegroundWindow", "ptr")
     if (fg = a.fg)
         return
     a.fg := fg
+    if fg
+        FgSeen := fg
     if (ClickZone(fg, WinCls(fg)) = "flyout")
         a.flyout := true
     else if (a.flyout && fg != a.before && fg != a.pending && IsRealWin(fg)) {
@@ -261,11 +265,13 @@ PickTick(now := 0) {
 ; the window in front, whether the thumbnails still cover the point of the click, whether a mouse button is down,
 ; and whether the mouse has left the clicked window with the button down
 PickNow(p) {
-    down := DllCall("GetAsyncKeyState", "int", 1, "short") < 0 || DllCall("GetAsyncKeyState", "int", 2, "short") < 0
+    down := MouseDown()
     DllCall("GetCursorPos", "ptr", pt := Buffer(8, 0))
     return {fg: DllCall("GetForegroundWindow", "ptr"), thumbs: p.thumbs && IsThumbs(WinCls(RootAt(p.x, p.y))), down: down
         , off: down && p.mouse && WinCls(RootAt(NumGet(pt, 0, "int"), NumGet(pt, 4, "int"))) != p.cls}
 }
+
+MouseDown() => DllCall("GetAsyncKeyState", "int", 1, "short") < 0 || DllCall("GetAsyncKeyState", "int", 2, "short") < 0
 
 ; A click on the x of a thumbnail closes that window, and Windows brings another one forward, which was not picked
 ClosedOne(a) {
@@ -324,11 +330,14 @@ Disarm(reason := "") {
 ; ---------------------------------------------------------------- menu-mode mask
 ; The mask key goes to whatever window is in the foreground, so every send first checks KeyBlock():
 ; nothing is sent to a full-screen window or a game process.
+; After a quick click (the mouse button is up again by now) thumbnails can be about to open, and Windows 10 closes
+; them at any key. The window in front gets its mask key MaskLateMs after the click then, unless another one came forward.
 StartMask() {
     global Mask
     fg := DllCall("GetForegroundWindow", "ptr")
-    Mask := {t0: A_TickCount, last: A_TickCount, fg: fg, sent: 0, skipped: 0}
-    SendMask(fg, "at the click")
+    Mask := {t0: A_TickCount, last: A_TickCount, fg: fg, sent: 0, skipped: 0, late: !fg || !MouseDown()}
+    if !Mask.late
+        SendMask(fg, "at the click")
     SetTimer(MaskTick, 15)
 }
 
@@ -339,10 +348,14 @@ MaskTick() {
         return
     }
     if (AltDown() && A_TickCount - Mask.t0 < 30000) {
-        fg := DllCall("GetForegroundWindow", "ptr")
+        if !(fg := DllCall("GetForegroundWindow", "ptr"))       ; between two windows: no window to send it to
+            return
         if (fg != Mask.fg) {
-            Mask.fg := fg, Mask.last := A_TickCount
+            Mask.fg := fg, Mask.last := A_TickCount, Mask.late := false
             SendMask(fg, "new foreground window")
+        } else if (Mask.late && A_TickCount - Mask.t0 >= MaskLateMs) {
+            Mask.late := false, Mask.last := A_TickCount
+            SendMask(fg, "after a quick click")
         } else if (S.MaskRepeatMs > 0 && A_TickCount - Mask.last >= S.MaskRepeatMs) {
             Mask.last := A_TickCount
             SendMask(fg, "repeat")

@@ -340,12 +340,14 @@ CaseRoundTrips(c, *) {
 
 ; R3: a window as tall as its whole screen (over the taskbar, like a game in a borderless window) is too
 ; tall for the other screen: there it is made smaller with the same shape, inside the work area; sent
-; back, it gets exactly its old rectangle
+; back, it gets exactly its old rectangle. The window is per-monitor DPI aware: Windows rounds the
+; coordinates of a system-aware window on a screen whose scaling differs from the main screen's, so
+; such a window can come back 1 px off (seen with this case's first version: 2137 px high, back 2138).
 CaseTooTall(c, *) {
     if !(o := TTallPair())
         return Result(c, false, "no two screens where a window as tall as one screen is too tall for the other")
     one := o[1], two := o[2]
-    h := StartWin(c, "plain")
+    h := StartWin(c, "pm2")
     r0 := TPlace(h, TTall(one))
     want := TExpect(r0, one.work, two.work)
     TMoveTo(h, two), there := WinRect(h), l1 := LastLog("move")
@@ -405,6 +407,9 @@ CaseMaxTrips(c, *) {
     h := StartWin(c, "plain")
     TPlace(h, TShape(one.work, [0.13, 0.09, 0.55, 0.55]))
     Show(h, 3), Sleep(600)
+    loop 30                                         ; up to 3 s more on a busy PC
+        if !(IsZoomed(h) && MonOfWin(h) = one.h)
+            Sleep 100
     if !(IsZoomed(h) && MonOfWin(h) = one.h)
         throw Error("the test window could not be maximized on " one.name)
     r0 := GetWP(h).n, want := TExpect(r0, one.work, two.work), ok := true, trail := "", first := 0
@@ -536,7 +541,7 @@ StartWin(name, kind, opts := "") {
     Pids.Push(pid)
     dhw := A_DetectHiddenWindows
     DetectHiddenWindows(true)                       ; cloaked windows count as hidden for WinWait
-    h := WinWait(title " ahk_class AutoHotkeyGUI ahk_pid " pid, , 5)
+    h := WinWait(title " ahk_class AutoHotkeyGUI ahk_pid " pid, , 15)     ; a busy PC can take several seconds to start it
     DetectHiddenWindows(dhw)
     if !h
         throw Error("test window " name " did not appear")
@@ -573,6 +578,9 @@ PlaceNormal(h, m) {
 Maximize(h, m) {
     PlaceNormal(h, m)
     Show(h, 3), Sleep(600)
+    loop 30                                         ; up to 3 s more on a busy PC
+        if !(IsZoomed(h) && MonOfWin(h) = m.h)
+            Sleep 100
     if !(IsZoomed(h) && MonOfWin(h) = m.h)
         throw Error("the test window could not be maximized on " m.name)
 }

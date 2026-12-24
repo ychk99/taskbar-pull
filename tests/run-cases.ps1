@@ -50,6 +50,10 @@ function Open-Thumb([string]$title, [string]$exe) {
     $b = Btn $other $exe; Send-Point $b.X $b.Y; Settle 1500
     $th = Thumb $title $b 0 1; Send-Point $th.X $th.Y; Settle 400; $th
 }
+# Windows 10 closes the thumbnails that opened by pointing at a button as soon as Alt is pressed: there the cases that
+# click on one of them (5b, 5c, 5d) do it without Alt, with plain click on
+$Win10 = [Environment]::OSVersion.Version.Build -lt 22000
+function Click-OpenThumb([int]$x, [int]$y) { if ($Win10) { Send-Click $x $y } else { Send-Click $x $y -Alt } }
 function Restart-App([hashtable]$General = @{}, [hashtable]$Guard = @{}) {
     Stop-App; Write-Settings $Profile $General $Guard; [void](Start-App $Profile); Start-Sleep -Milliseconds 1500
 }
@@ -127,22 +131,26 @@ try {
                     Result $c ($st.Screen -eq $other.Dev -and $st.State -ne 'minimized') "B1: $($st.State) on $($st.Screen) fg=$($st.Foreground) (thumbnail at $($th.X),$($th.Y))"
                 }
                 '5b' {  # the active window is its app's only one: its thumbnail opens by pointing at the button, Alt+click on it
+                    if ($Win10) { Restart-App @{ PlainClick = 1; PlainScreens = '*' } }
                     Set-TestWindow $wins.A $prim 'normal'; [void][TP]::Front($wins.A); Settle 400
-                    $th = Open-Thumb 'Taskbar Pull test A' 'TPTestA'; Send-Click $th.X $th.Y -Alt; Settle
+                    $th = Open-Thumb 'Taskbar Pull test A' 'TPTestA'; Click-OpenThumb $th.X $th.Y; Settle
                     $st = Get-WinState $wins.A
                     Result $c ($st.Screen -eq $other.Dev -and $st.State -ne 'minimized') "A: $($st.State) on $($st.Screen) fg=$($st.Foreground) (thumbnail at $($th.X),$($th.Y))"
+                    if ($Win10) { Restart-App }
                 }
                 { $_ -in '5c', '5d' } {  # Alt+click on the x of a thumbnail: C closes, and M, active before (5c) or brought forward by Windows instead of C (5d), is not moved
+                    if ($Win10) { Restart-App @{ PlainClick = 1; PlainScreens = '*' } }
                     $wins.C = Start-TestWindow 'TPTestC' 'Taskbar Pull test C'
                     Set-TestWindow $wins.C $prim; Set-TestWindow $wins.M $prim; [void][TP]::Front($wins.C); [void][TP]::Front($wins.M)
                     if ($c -eq '5d') { [void][TP]::Front($wins.C) }
                     Settle 400; $before = Get-WinState $wins.M
                     $th = Open-Thumb 'Taskbar Pull test C' 'TPTestC'; Send-Point $th.CloseX $th.CloseY; Settle 400
-                    Send-Click $th.CloseX $th.CloseY -Alt; Settle 1200
+                    Click-OpenThumb $th.CloseX $th.CloseY; Settle 1200
                     $st = Get-WinState $wins.M; $closed = -not [TP]::IsWindow($wins.C)
                     Result $c ($closed -and $st.Rect -eq $before.Rect) "C closed: $closed; M: $($st.State) on $($st.Screen) [$($st.Rect)], before [$($before.Rect)] fg=$($st.Foreground) (x at $($th.CloseX),$($th.CloseY))"
                     if (-not $closed) { [void][TP]::PostMessage($wins.C, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }
                     $wins.Remove('C')
+                    if ($Win10) { Restart-App }
                 }
                 '5e' {  # plain click opens the flyout, then Alt+click directly on B1's thumbnail
                     Set-TestWindow $wins.B1 $prim; Set-TestWindow $wins.B2 $prim; [void][TP]::Front($wins.M); Settle 400
