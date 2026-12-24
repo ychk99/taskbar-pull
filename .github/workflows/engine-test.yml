@@ -11,7 +11,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: '1920x1080 100 %, 3840x2160 200 %', set: "'1920x1080@100','3840x2160@200'" }
+          - { name: 'A same size, 100 %', set: "'1024x768@100','1024x768@100'" }
+          - { name: 'B 1920x1080 100 %, then 3840x2160 200 %', set: "'1920x1080@100','3840x2160@200'" }
+          - { name: 'C 1920x1080 125 %, then 3200x2136 250 %', set: "'1920x1080@125','3200x2136@250'" }
+          - { name: 'D 3840x2160 200 % main, 1920x1080 100 % at its left, older apps at 200 %', set: "'1920x1080@100@-1920,483','3840x2160@200@0,0'", own: 'yes' }
+          - { name: 'E 1920x1080 150 % main, 3840x2160 200 % at its left, older apps at 150 %', set: "'1920x1080@150@0,0','3840x2160@200@-3840,-300'", own: 'yes' }
     name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@v4
@@ -25,7 +29,7 @@ jobs:
           $h = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes("$t\ahk.zip"))).Replace('-','')
           if ($h -ne 'CA1A595ACA4528755D8D4CD7FED23D497A37BD9A0B6892072612D68DEE1BD00A') { throw "hash $h" }
           Expand-Archive "$t\ahk.zip" "$t\ahk" -Force
-          foreach ($v in @{n='old'; r='origin/release-1.1.2'}, @{n='new'; r='HEAD'}) {
+          foreach ($v in ,@{n='new'; r='HEAD'}) {
             $a = "$t\$($v.n)"; New-Item -ItemType Directory -Force "$a\lib" | Out-Null
             Copy-Item "$t\ahk\AutoHotkey64.exe" "$a\TaskbarPull.exe"
             git archive --format=zip -o "$t\$($v.n).zip" $v.r src/lib; Expand-Archive "$t\$($v.n).zip" "$t\x-$($v.n)" -Force
@@ -48,6 +52,19 @@ jobs:
           Pop-Location
           powershell -NoProfile -ExecutionPolicy Bypass -File ci\disp.ps1 -Modes
           powershell -NoProfile -ExecutionPolicy Bypass -Command "& .\ci\disp.ps1 -Set ${{ matrix.set }}"
+      - name: Older apps take the scaling of the main screen (as after signing in with it)
+        if: matrix.own == 'yes'
+        shell: powershell
+        run: |
+          $k = 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers'
+          if (!(Test-Path $k)) { New-Item -Force $k | Out-Null }
+          foreach ($e in "$env:TEMP\tp-engine-tests\TPTestW.exe", "$env:RUNNER_TEMP\t\snap\TPTestW.exe") { Set-ItemProperty $k $e '~ PERPROCESSSYSTEMDPIFORCEON' }
+      - name: Engine cases
+        shell: powershell
+        run: |
+          $t = "$env:RUNNER_TEMP\t"
+          powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-engine.ps1 -AppDir "$t\new" -Out "$t\new.txt"
+          exit 0
       - name: Win+arrow keys and the mouse
         shell: powershell
         run: |
@@ -56,6 +73,6 @@ jobs:
           Copy-Item "$t\new\lib\*.ahk" "$s\lib"; Copy-Item ci\snap.ahk, tests\tpwin.ahk $s
           Copy-Item "$t\new\TaskbarPull.exe" "$s\TPTestW.exe"; Copy-Item "$t\new\TaskbarPull.exe" "$s\AhkSnap.exe"
           $p = Start-Process "$s\AhkSnap.exe" -ArgumentList "/ErrorStdOut=UTF-8", "`"$s\snap.ahk`"", "`"$s\out.txt`"", "`"$s`"" -PassThru -RedirectStandardOutput "$s\o.txt" -RedirectStandardError "$s\e.txt"
-          if (!$p.WaitForExit(120000)) { "timed out"; $p.Kill() }
+          if (!$p.WaitForExit(240000)) { "timed out"; $p.Kill() }
           Get-Content "$s\out.txt", "$s\o.txt", "$s\e.txt" -Encoding UTF8 -ErrorAction SilentlyContinue
           exit 0

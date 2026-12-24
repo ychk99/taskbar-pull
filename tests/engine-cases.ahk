@@ -51,7 +51,7 @@ Main() {
             , ["P1", CasePrompt, "foreground"], ["P2", CasePrompt, "restored"], ["P3", CasePromptOld, ""], ["P4", CasePromptUnused, ""]
             , ["P5", CasePromptNew, ""], ["R1", CaseMapping, ""], ["R2", CaseRoundTrips, ""], ["R3", CaseTooTall, ""]
             , ["R4", CaseResized, ""], ["R5", CaseWorkArea, ""], ["R6", CaseMaxTrips, ""], ["R7", CaseMinTrips, ""]
-            , ["R8", CaseBeyondEdge, ""], ["R9", CaseSnapped, ""]] {
+            , ["R8", CaseBeyondEdge, ""], ["R9", CaseSnapped, ""], ["R10", CaseEdges, ""]] {
         if (Only != "" && !InStr("," Only ",", "," c[1] ","))
             continue
         try c[2].Call(c[1], c[3])
@@ -401,6 +401,35 @@ CaseSnapped(c, *) {
     Result(c, ok, Format("{} and {} | before {} | snapped {}, visible frame {} | visible frame there {}, expected {} | there {}, after minimize and restore {}, after maximize and restore {} | back {} | engine there: {} | engine back: {}"
         , TScr(one), TScr(two), TDesc(r0), TDesc(snap), TDesc(f), TDesc(fr), TDesc(want), TDesc(there), TDesc(a), TDesc(b), TDesc(back), Tail(l1), Tail(l2)))
     Close(h)
+}
+
+; R10: windows against the left and the right edge of each screen, as high as the work area, so that their
+; invisible borders reach onto a screen beside it: placed there exactly, and back at exactly the same place
+; after a trip to the other screen. For an app of today (pm2) and for older ones (plain, unaware), whose
+; coordinates Windows converts wherever the scaling is not theirs.
+CaseEdges(c, *) {
+    pr := TPair(), bad := 0, runs := 0
+    for kind in ["pm2", "plain", "unaware"] {
+        h := StartWin(c, kind)
+        for i in [1, 2]
+            for side in ["left", "right"] {
+                one := pr[i], two := pr[3 - i], wk := one.work, tol := one.scale > 100 ? 2 : 1
+                mid := TPlace(h, TShape(wk, [0.3, 0.2, 0.4, 0.4])), f := FrameRect(h)       ; the width of its borders here
+                wid := Round(0.5 * TWid(wk)), l := side = "left" ? wk.l : wk.r - wid
+                want := {l: l, t: wk.t, r: l + wid, b: wk.b}
+                SetPos(h, {l: l + mid.l - f.l, t: wk.t + mid.t - f.t, r: want.r + mid.r - f.r, b: wk.b + mid.b - f.b}), Sleep(200)
+                r0 := WinRect(h), fr := FrameRect(h), l1 := "", l2 := ""
+                placed := TNear(fr, want, tol)
+                TMoveTo(h, two), there := WinRect(h), whole := Inside(FrameRect(h), Grow(two.work, 1)), l1 := LastLog("move")
+                TMoveTo(h, one), back := WinRect(h), l2 := LastLog("move")
+                ok := placed && whole && RectEq(back, r0) && InStr(l1, "result: OK") && InStr(l2, "result: OK")
+                runs++, bad += !ok
+                H(Format("  {} {} window, {} edge of {}: visible frame {}, wanted {} | there {} | from {}, back {}{}", ok ? "ok " : "BAD", kind, side, TScr(one)
+                    , TDesc(fr), TDesc(want), TDesc(there), TDesc(r0), TDesc(back), ok ? "" : " | engine there: " Tail(l1) " | engine back: " Tail(l2)))
+            }
+        Close(h)
+    }
+    Result(c, !bad, Format("{} windows against an edge, {} with a problem (lines above)", runs, bad))
 }
 
 ; ---------------------------------------------------------------- helpers

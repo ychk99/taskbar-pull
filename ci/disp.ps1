@@ -34,9 +34,9 @@ public static class D {
     for (int i = 0; EnumDisplaySettingsW(dev, i, ref m); i++) s.Add(m.w + "x" + m.h);
     return string.Join(" ", s); }
   public static string Cur(string dev) { var m = New(); EnumDisplaySettingsW(dev, -1, ref m); return m.w + "x" + m.h + " at " + m.x + "," + m.y; }
-  public static int SetMode(string dev, uint w, uint h, int x, int y) {
+  public static int SetMode(string dev, uint w, uint h, int x, int y, bool prim) {
     var m = New(); EnumDisplaySettingsW(dev, -1, ref m); m.w = w; m.h = h; m.x = x; m.y = y; m.fields = 0x80000 | 0x100000 | 0x20;
-    return ChangeDisplaySettingsExW(dev, ref m, IntPtr.Zero, 0x1 | 0x10000000, IntPtr.Zero); }
+    return ChangeDisplaySettingsExW(dev, ref m, IntPtr.Zero, (uint)(0x1 | 0x10000000 | (prim ? 0x10 : 0)), IntPtr.Zero); }
   public static int Apply() { return ChangeDisplaySettingsExW(null, IntPtr.Zero, IntPtr.Zero, 0, IntPtr.Zero); }
   static readonly int[] Steps = { 100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500 };
   public static string Scale(string dev, int want) {
@@ -61,13 +61,19 @@ public static class D {
 $dev = [D]::Active()
 if ($Modes) { foreach ($d in $dev) { "$d modes: $([D]::Modes($d))" } }
 if ($Set) {
-    $x = 0; $i = 0
-    foreach ($s in $Set) {
-        if ($s -notmatch '^(\d+)x(\d+)@(\d+)$') { throw $s }
-        $r = [D]::SetMode($dev[$i], $Matches[1], $Matches[2], $x, 0); "$($dev[$i]) -> $s at $x,0: $r"; $x += [int]$Matches[1]; $i++
+    # size@scaling, optionally @x,y (the screen at 0,0 is the main one); without a place, side by side from the left
+    $x = 0; $all = for ($i = 0; $i -lt $Set.Count; $i++) {
+        if ($Set[$i] -notmatch '^(\d+)x(\d+)@(\d+)(?:@(-?\d+),(-?\d+))?$') { throw $Set[$i] }
+        $o = @{ dev = $dev[$i]; w = [int]$Matches[1]; h = [int]$Matches[2]; k = [int]$Matches[3]; x = $x; y = 0 }
+        if ($Matches[4]) { $o.x = [int]$Matches[4]; $o.y = [int]$Matches[5] }
+        $x += $o.w; $o
     }
-    "apply: $([D]::Apply())"; Start-Sleep 2; $i = 0
-    foreach ($s in $Set) { [void]($s -match '@(\d+)$'); "$($dev[$i]) $([D]::Scale($dev[$i], [int]$Matches[1]))"; $i++ }
+    foreach ($o in $all | Sort-Object { !($_.x -eq 0 -and $_.y -eq 0) }) {
+        $main = $o.x -eq 0 -and $o.y -eq 0
+        "$($o.dev) -> $($o.w)x$($o.h) at $($o.x),$($o.y)$(if ($main) { ', main' }): $([D]::SetMode($o.dev, $o.w, $o.h, $o.x, $o.y, $main))"
+    }
+    "apply: $([D]::Apply())"; Start-Sleep 2
+    foreach ($o in $all) { "$($o.dev) $([D]::Scale($o.dev, $o.k))" }
     Start-Sleep 4
 }
 foreach ($d in $dev) { "$d is $([D]::Cur($d)), $([D]::Scale($d, 0))" }

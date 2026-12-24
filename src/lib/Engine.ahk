@@ -463,7 +463,7 @@ MoveWin(h, a, why, activate) {
     iconic := IsIconic(h), zoomed := IsZoomed(h)
     maxed := zoomed || (iconic && (wp.flags & 2))
     r0 := NormalRect(h), f0 := iconic || zoomed ? 0 : FrameRect(h), snap := f0 && IsSnapped(h)
-    src := MonInfo(DllCall("MonitorFromRect", "ptr", RectBuf(r0), "uint", 2, "ptr"))
+    src := MonInfo(RectMon(r0))
     if !src
         src := MonInfo(srcH)
     ; back to the screen it came from and untouched since: the rectangle it had there (over the taskbar
@@ -476,8 +476,7 @@ MoveWin(h, a, why, activate) {
     else
         nr := MapRect(r0, src.work, tgt.work), area := tgt.work, errs := nr.fit < 1 ? "(made smaller to fit, same shape) " : ""
     if maxed {
-        if !SetWP(h, 0, 3, nr)        ; restore rectangle on the target screen, show maximized
-            errs .= "SetWindowPlacement error " A_LastError "; "
+        errs .= SetWP(h, 0, 3, nr)    ; restore rectangle on the target screen, show maximized
         if (MonOfWin(h) != tgt.h && IsZoomed(h)) {
             ; still maximized on the old screen: move the maximized window straight onto the target work area
             ; (same overhang as now, scaled to the target DPI), without restoring it first
@@ -506,8 +505,7 @@ MoveWin(h, a, why, activate) {
             ; a snapped window also has a rectangle from before it was snapped, on the old screen: Windows
             ; would bring it back there when it is maximized and restored. Placed as a normal window (4, not
             ; activated) it has only the new one.
-            if !SetWP(h, 0, iconic ? 9 : 4, nr)
-                errs .= "SetWindowPlacement error " A_LastError "; "
+            errs .= SetWP(h, 0, iconic ? 9 : 4, nr)
         } else
             errs .= SetPos(h, nr)
         errs .= Settle(h, nr, area, nr.HasProp("frame") ? nr.frame : 0)
@@ -549,7 +547,7 @@ FixRestore(h, nr, tgt) {
     return ok ? "(restored and maximized again on the target screen) " : "(restore rectangle still on another screen) "
 }
 
-RestoreMon(h) => DllCall("MonitorFromRect", "ptr", RectBuf(GetWP(h).n), "uint", 2, "ptr")
+RestoreMon(h) => RectMon(GetWP(h).n)
 
 ; The rectangle a window is moved with: where it is on the screen, or its restore rectangle while it is
 ; minimized or maximized. For a window snapped to a part of the screen the restore rectangle is the one
@@ -560,6 +558,8 @@ NormalRect(h) => (IsIconic(h) || IsZoomed(h)) ? GetWP(h).n : WinRect(h)
 ; a snapped window gets the frame want, and every window is whole inside the area
 Settle(h, r, area, want := 0) {
     errs := ""
+    if (c := OwnSpace(h))               ; its own coordinates can be coarser: the nearest rectangle it can have
+        m := RectMon(r), r := InSpace(InSpace(r, c, m), c, m, true)
     loop 4 {
         Sleep 40
         if RectEq(WinRect(h), r)
@@ -667,34 +667,72 @@ Remember(h, r, f, src, tgt) {
 ScreenKey(m) => Format("{},{},{},{} {}%", m.work.l, m.work.t, m.work.r, m.work.b, m.scale)
 RectNear(a, b, d) => Abs(a.l - b.l) <= d && Abs(a.t - b.t) <= d && Abs(a.r - b.r) <= d && Abs(a.b - b.b) <= d
 
+; An app without per-monitor scaling has screen coordinates of its own. Windows converts them for this app
+; one corner at a time, each by the screen it is on, which goes wrong for a window at the edge between two
+; screens with different scaling: its invisible borders reach onto the other screen, and the window came out
+; larger, over the edge and over the taskbar. The rectangles of such a window are therefore set and read in
+; its own coordinates (SetPos, SetWP, GetWP), and InSpace converts them as a whole, by the screen the window
+; is on.
+; The thread's DPI context is switched and switched back within one expression, so that no timer or event
+; of this app runs in between.
 SetPos(h, r) {
-    if DllCall("SetWindowPos", "ptr", h, "ptr", 0, "int", r.l, "int", r.t, "int", r.r - r.l, "int", r.b - r.t, "uint", 0x14)
-        return ""
-    return "SetWindowPos error " A_LastError (A_LastError = 5 ? " (access denied: elevated window?)" : "") "; "
+    c := OwnSpace(h), v := c ? InSpace(r, c, RectMon(r)) : r
+    DllCall("SetThreadDpiAwarenessContext", "ptr", c ? c : -4, "ptr")
+        , ok := DllCall("SetWindowPos", "ptr", h, "ptr", 0, "int", v.l, "int", v.t, "int", v.r - v.l, "int", v.b - v.t, "uint", 0x14)
+        , e := A_LastError, DllCall("SetThreadDpiAwarenessContext", "ptr", -4, "ptr")
+    return ok ? "" : "SetWindowPos error " e (e = 5 ? " (access denied: elevated window?)" : "") "; "
 }
 
-; WINDOWPLACEMENT; rcNormalPosition is in workspace coordinates (offset by the primary work area)
+; the placement of a window: flags, show command and n, its rectangle while it is neither minimized nor maximized
 GetWP(h) {
-    wp := Buffer(44, 0), NumPut("uint", 44, wp)
-    DllCall("GetWindowPlacement", "ptr", h, "ptr", wp)
-    o := WsOffset()
-    return {flags: NumGet(wp, 4, "uint"), show: NumGet(wp, 8, "uint")
-        , n: {l: NumGet(wp, 28, "int") + o.x, t: NumGet(wp, 32, "int") + o.y, r: NumGet(wp, 36, "int") + o.x, b: NumGet(wp, 40, "int") + o.y}}
+    p := ReadWP(h, 0)
+    if (c := OwnSpace(h))
+        p.n := InSpace(ReadWP(h, c).n, c, RectMon(p.n), true)
+    return p
 }
 
 SetWP(h, flags, show, r) {
-    wp := Buffer(44, 0), NumPut("uint", 44, wp)
-    DllCall("GetWindowPlacement", "ptr", h, "ptr", wp)
-    o := WsOffset()
-    NumPut("uint", flags, "uint", show, wp, 4)
-    NumPut("int", r.l - o.x, "int", r.t - o.y, "int", r.r - o.x, "int", r.b - o.y, wp, 28)
-    return DllCall("SetWindowPlacement", "ptr", h, "ptr", wp)
+    c := OwnSpace(h), v := c ? InSpace(r, c, RectMon(r)) : r, p := ReadWP(h, c)
+    NumPut("uint", flags, "uint", show, p.wp, 4)
+    NumPut("int", v.l - p.x, "int", v.t - p.y, "int", v.r - p.x, "int", v.b - p.y, p.wp, 28)
+    DllCall("SetThreadDpiAwarenessContext", "ptr", c ? c : -4, "ptr"), ok := DllCall("SetWindowPlacement", "ptr", h, "ptr", p.wp)
+        , e := A_LastError, DllCall("SetThreadDpiAwarenessContext", "ptr", -4, "ptr")
+    return ok ? "" : "SetWindowPlacement error " e "; "
 }
 
-WsOffset() {
-    m := MonInfo(DllCall("MonitorFromPoint", "int64", 0, "uint", 1, "ptr"))
-    return m ? {x: m.work.l - m.rect.l, y: m.work.t - m.rect.t} : {x: 0, y: 0}
+; WINDOWPLACEMENT in the window's own coordinates (DPI context c) or in those of the screens (c = 0);
+; rcNormalPosition is in workspace coordinates: offset (x, y) by the primary screen's work area
+ReadWP(h, c) {
+    wp := Buffer(44, 0), mi := Buffer(40, 0), NumPut("uint", 44, wp), NumPut("uint", 40, mi)
+    prim := DllCall("MonitorFromPoint", "int64", 0, "uint", 1, "ptr")
+    DllCall("SetThreadDpiAwarenessContext", "ptr", c ? c : -4, "ptr"), DllCall("GetWindowPlacement", "ptr", h, "ptr", wp)
+        , DllCall("GetMonitorInfoW", "ptr", prim, "ptr", mi), DllCall("SetThreadDpiAwarenessContext", "ptr", -4, "ptr")
+    a := RectAt(mi, 4), w := RectAt(mi, 20), x := w.l - a.l, y := w.t - a.t, n := RectAt(wp, 28)
+    return {wp: wp, x: x, y: y, flags: NumGet(wp, 4, "uint"), show: NumGet(wp, 8, "uint")
+        , n: {l: n.l + x, t: n.t + y, r: n.r + x, b: n.b + y}}
 }
+
+; the DPI context of a window without per-monitor scaling (awareness 0: none, 1: the primary screen's); otherwise 0
+OwnSpace(h) {
+    c := DllCall("GetWindowDpiAwarenessContext", "ptr", h, "ptr")
+    a := c ? DllCall("GetAwarenessFromDpiAwarenessContext", "ptr", c, "int") : 2
+    return (a = 0 || a = 1) && DllCall("GetDpiFromDpiAwarenessContext", "ptr", c, "uint") ? c : 0
+}
+
+; the rectangle r of a window on screen m in the coordinates of DPI context c, or back from them
+InSpace(r, c, m, back := false) {
+    a := Buffer(40, 0), b := Buffer(40, 0), NumPut("uint", 40, a), NumPut("uint", 40, b), dx := 96, dy := 96
+    DllCall("SetThreadDpiAwarenessContext", "ptr", c, "ptr"), DllCall("GetMonitorInfoW", "ptr", m, "ptr", b)
+        , DllCall("SetThreadDpiAwarenessContext", "ptr", -4, "ptr"), DllCall("GetMonitorInfoW", "ptr", m, "ptr", a)
+    DllCall("shcore\GetDpiForMonitor", "ptr", m, "int", 0, "uint*", &dx, "uint*", &dy)
+    from := RectAt(back ? b : a, 4), to := RectAt(back ? a : b, 4)
+    k := dx / DllCall("GetDpiFromDpiAwarenessContext", "ptr", c, "uint"), k := back ? k : 1 / k
+    return {l: to.l + Round((r.l - from.l) * k), t: to.t + Round((r.t - from.t) * k)
+        , r: to.l + Round((r.r - from.l) * k), b: to.t + Round((r.b - from.t) * k)}
+}
+
+; the screen that most of the rectangle r is on
+RectMon(r) => DllCall("MonitorFromRect", "ptr", RectBuf(r), "uint", 2, "ptr")
 
 PlacementDesc(h) {
     if !DllCall("IsWindow", "ptr", h)

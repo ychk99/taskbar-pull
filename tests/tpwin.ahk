@@ -3,6 +3,7 @@
 ; taskbar button:  TPTestA.exe tpwin.ahk <title> <kind> [<keylog file>] [<options>]
 ;   kind: plain | menu (classic menu bar) | full (borderless, covers its monitor, logs every key message)
 ;         pm2 (per-monitor DPI aware)
+;         unaware (knows nothing of scaling: Windows draws it at 100 % and enlarges it)
 ;         keep (per-monitor DPI aware; like some apps, it remembers its restore rectangle when it goes
 ;               from normal to maximized and puts that one back each time its DPI changes)
 ;         noframe (per-monitor DPI aware, no DWM frame: maximized, its frame overhangs the screen by its border)
@@ -21,6 +22,8 @@ global Kept := 0, WasMax := false
 
 if (kind = "pm2" || kind = "keep" || kind = "noframe")
     DllCall("SetThreadDpiAwarenessContext", "ptr", -4, "ptr")
+if (kind = "unaware")
+    DllCall("SetThreadDpiAwarenessContext", "ptr", -1, "ptr")
 ex := !InStr(opts, "noactivate") ? "" : kind = "prompt" ? " +E0x08000000" : " +E0x08040000"   ; WS_EX_NOACTIVATE (+ WS_EX_APPWINDOW)
 g := Gui((kind = "full" ? "-Caption -Border" : kind = "prompt" ? "+AlwaysOnTop +ToolWindow -Caption +E0x20" : "+Resize") ex, title)
 g.SetFont("s14", "Segoe UI")

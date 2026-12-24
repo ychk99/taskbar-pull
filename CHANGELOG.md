@@ -14,6 +14,10 @@ All notable changes to Taskbar Pull. Versions follow [Semantic Versioning](https
 - A window snapped to a part of the screen, a half for example, takes the same part of the other screen.
   Before, it went back to the size it had before you snapped it, and to the old screen when you
   maximized and restored it.
+
+## 1.1.1 - 2026-12-17
+
+### Fixed
 - Tapping an app button in a remote Windows session now brings its window to the screen
   you tapped, even if the mouse pointer is on another display. This works with the virtual
   touchscreen used by Artemis and Vibepollo on screens where Plain click is enabled.
