@@ -51,7 +51,7 @@ AdminTaskExists() {
     return false
 }
 
-; Task XML: at sign-in of `user`, run this app with highest privileges, no time limit.
+; Task XML: at sign-in of `user`, run this app with highest privileges, normal priority, no time limit.
 ; The security descriptor lets the user read and run the task (to start it without UAC), but
 ; only administrators and SYSTEM can change or delete it.
 AdminTaskXml(user, sid) {
@@ -71,10 +71,33 @@ AdminTaskXml(user, sid) {
     . '<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>'
     . '<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><AllowHardTerminate>true</AllowHardTerminate><StartWhenAvailable>false</StartWhenAvailable>'
     . '<IdleSettings><StopOnIdleEnd>false</StopOnIdleEnd><RestartOnIdle>false</RestartOnIdle></IdleSettings>'
-    . '<AllowStartOnDemand>true</AllowStartOnDemand><Enabled>true</Enabled><Hidden>false</Hidden><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>7</Priority>'
+    . '<AllowStartOnDemand>true</AllowStartOnDemand><Enabled>true</Enabled><Hidden>false</Hidden><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>5</Priority>'
     . '<RestartOnFailure><Interval>PT1M</Interval><Count>3</Count></RestartOnFailure></Settings>'
     . '<Actions Context="Author"><Exec><Command>' x(exe) '</Command>' (args != "" ? '<Arguments>' x(args) '</Arguments>' : '')
     . '<WorkingDirectory>' x(A_ScriptDir) '</WorkingDirectory></Exec></Actions></Task>'
+}
+
+; Windows runs a scheduled task's program as background work unless the task asks for normal priority: it gets the
+; processor after the other programs, and its memory is given away first and read back last. On a busy PC the mouse
+; hook then answers too late, and Windows passes the click on without it. This gives this process normal priority
+; when its task does not ask for it (a task made before 1.1.2). Returns what was low, or "".
+PriorityNormal() {
+    me := DllCall("GetCurrentProcess", "ptr"), io := 2, mem := 5, low := ""
+    if (DllCall("GetPriorityClass", "ptr", me, "uint") = 0x4000) {                                      ; below normal
+        DllCall("SetPriorityClass", "ptr", me, "uint", 0x20)
+        low .= " processor"
+    }
+    DllCall("GetProcessInformation", "ptr", me, "int", 0, "uint*", &mem, "uint", 4)                     ; ProcessMemoryPriority
+    if (mem < 5) {
+        DllCall("SetProcessInformation", "ptr", me, "int", 0, "uint*", 5, "uint", 4)
+        low .= " memory"
+    }
+    DllCall("ntdll\NtQueryInformationProcess", "ptr", me, "int", 33, "uint*", &io, "uint", 4, "ptr", 0)  ; ProcessIoPriority
+    if (io < 2) {
+        DllCall("ntdll\NtSetInformationProcess", "ptr", me, "int", 33, "uint*", 2, "uint", 4)
+        low .= " disk"
+    }
+    return Trim(low)
 }
 
 ; Runs elevated (command line /admin-task create|delete "DOMAIN\user" SID). Exit code 0 = done.

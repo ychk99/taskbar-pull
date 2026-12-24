@@ -41,6 +41,7 @@ SettingsLoad()
 Main()
 
 Main() {
+    low := PriorityNormal()
     args := A_Args.Clone()
     cmd := args.Length ? StrLower(args[1]) : ""
     if (cmd = "/admin-task") {
@@ -70,6 +71,8 @@ Main() {
     OnMessage(MSG_QUIT, (*) => (SetTimer(() => ExitApp(0), -1), 1))
     OnMessage(0x7E, OnDisplayChange)        ; WM_DISPLAYCHANGE: refresh the screen lists
     OnExit(OnQuit)
+    if (low != "")
+        Log("start", "Windows had started it as background work: normal priority now (was low: " low ")")
 
     if !SettingsExist() {
         FirstRunShow(Started, FirstRunCancelled)
@@ -119,7 +122,7 @@ HandOverToAdminTask() {
                 ExitApp(0)
             }
     }
-    Log("admin", "the admin-mode task did not start an elevated instance within 5 s: staying in normal mode")
+    Log("admin", "the admin-mode task did not start an elevated instance within 5 s: running without administrator rights")
     return false
 }
 

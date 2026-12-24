@@ -48,8 +48,17 @@ function Wait-On($h, $scr) {
     for ($i = 0; $i -lt 50; $i++) { $st = Get-WinState $h; if ($st.State -ne 'minimized' -and $st.Screen -eq $scr.Dev) { break }; Settle 100 }
     Settle 400; Get-WinState $h
 }
-# thumbnail number $i of $n above button $b on the other screen's taskbar
-function Thumb([string]$title, $b, [int]$i, [int]$n) { $th = Find-Thumbnail $title; if ($th) { $th } else { Get-ThumbPoint $b $other $i $n } }
+# thumbnail number $i of $n above button $b on the other screen's taskbar, once the thumbnails are open (a busy PC takes
+# seconds to open them): they are there three times in a row
+function Thumb([string]$title, $b, [int]$i, [int]$n) {
+    $seen = 0
+    for ($k = 0; $k -lt 40; $k++) {
+        $th = Find-Thumbnail $title; if (-not $th) { $th = Get-ThumbPoint $b $other $i $n }
+        if ([TP]::Place($th.X, $th.Y) -eq 'thumbnails') { if (++$seen -eq 3) { return $th } } else { $seen = 0 }
+        Settle 150
+    }
+    throw "the thumbnails of '$title' did not open"
+}
 # points at the button of an app that has one window until its thumbnail opens, then at the thumbnail; returns it
 function Open-Thumb([string]$title, [string]$exe) {
     $b = Btn $other $exe; Send-Point $b.X $b.Y; Settle 1500
@@ -61,8 +70,11 @@ $Win10 = [Environment]::OSVersion.Version.Build -lt 22000
 function Click-OpenThumb([int]$x, [int]$y) { if ($Win10) { Send-Click $x $y } else { Send-Click $x $y -Alt } }
 function Restart-App([hashtable]$General = @{}, [hashtable]$Guard = @{}) {
     Stop-App; Write-Settings $Profile $General $Guard; $n = @(Get-AppLog $Profile).Count; [void](Start-App $Profile)
-    # it lists the screens at the end of its start, which takes several seconds on a busy PC
-    for ($i = 0; $i -lt 150 -and -not (Get-AppLog $Profile | Select-Object -Skip $n | Where-Object { $_ -like '*`[start`] screens:*' }); $i++) { Start-Sleep -Milliseconds 100 }
+    # it lists the screens at the end of its start, which takes seconds on a busy PC, and minutes on one that is out of memory
+    for ($i = 0; -not (Get-AppLog $Profile | Select-Object -Skip $n | Where-Object { $_ -like '*`[start`] screens:*' }); $i++) {
+        if ($i -ge 1200) { throw 'the app under test did not start' }
+        Start-Sleep -Milliseconds 100
+    }
     Start-Sleep -Milliseconds 1200
 }
 
@@ -76,6 +88,7 @@ try {
     $wins.B2 = Start-TestWindow 'TPTestB' 'Taskbar Pull test B2'
     foreach ($k in 'M', 'B1', 'B2') { Set-TestWindow $wins[$k] $prim }
     Set-TestWindow $wins.A $prim
+    [void][TP]::Front($wins.M)          # the tests' keys go to a test window
     Start-Sleep 1
     foreach ($c in $Cases) {
         if (-not (Test-NoUserInput)) { HLog 'ABORT: user input detected during the burst'; break }
@@ -120,7 +133,7 @@ try {
                 }
                 { $_ -in '4c', '4d' } {  # the desktop (4c) or a taskbar (4d) in front: a click on the button of the window used last does not minimize it
                     Set-TestWindow $wins.A $prim 'normal'; [void][TP]::Front($wins.A); Settle 400
-                    if ($c -eq '4c') { [void](Click-Desktop) } else { [void][TP]::Front($other.Taskbar) }; Settle 600
+                    if ($c -eq '4c') { Front-Desktop } else { [void][TP]::Front($other.Taskbar) }; Settle 600
                     $front = [TP]::Cls([TP]::GetForegroundWindow())
                     $b = Btn $other 'TPTestA'; Send-Click $b.X $b.Y -Alt; Settle
                     $st = Get-WinState $wins.A
@@ -213,7 +226,7 @@ try {
                     $from, $to = if ($c -eq 'F3') { $other, $prim } else { $prim, $other }
                     Set-TestWindow $wins.A $from $(if ($c -eq 'F1') { 'min' } else { 'normal' })
                     if ($c -ne 'F1') { [void][TP]::Front($(if ($c -eq 'F3') { $wins.M } else { $wins.A })) }
-                    if ($c -eq 'F4') { Settle 400; [void](Click-Desktop) }; Settle 600
+                    if ($c -eq 'F4') { Settle 400; Front-Desktop }; Settle 600
                     $front = [TP]::Cls([TP]::GetForegroundWindow()); $p = [TP]::Cursor() -join ','
                     $b = Btn $to 'TPTestA'; Send-Tap $b.X $b.Y; $ms = [TP]::TapMs
                     $st = Wait-On $wins.A $to
@@ -256,7 +269,8 @@ try {
                         [void][TP]::PostMessage($main, 0x404, [IntPtr]0x404, [IntPtr]0x205); Start-Sleep -Milliseconds 700   # AHK_NOTIFYICON, WM_RBUTTONUP
                         # the menu is open and in front: its "&Enabled" item answers to the E key
                         $menu = [TP]::Windows('#32768', $null) | Where-Object { [TP]::IsWindowVisible($_) } | Select-Object -First 1
-                        if (-not $menu) { throw 'tray menu did not open' }
+                        $fgPid = [uint32]0; [void][TP]::GetWindowThreadProcessId([TP]::GetForegroundWindow(), [ref]$fgPid)
+                        if (-not $menu -or (Get-Process -Id $fgPid).Path -notlike "$AppDir*") { throw 'the tray menu did not open in front' }
                         [TP]::Key(0x45, $false); [TP]::Key(0x45, $true); Start-Sleep -Milliseconds 500
                     }
                     Toggle-Tray
@@ -271,16 +285,19 @@ try {
                     Result $c ($off.Screen -eq $prim.Dev -and $on.Screen -eq $other.Dev) "disabled: A restored on $($off.Screen) (not moved); enabled again: A on $($on.Screen); $($tl -join ' | ')"
                 }
             }
-        } catch { Result $c $false "error: $_" }
+        } catch {
+            if ("$_" -eq 'somebody uses the PC') { HLog "ABORT: somebody uses the PC (case $c not finished)"; break }
+            Result $c $false "error: $_"
+        }
         HLog ("app log: " + ((LogSince $t | Where-Object { $_ -match '\[(trigger|move|decide|plain|pass|menu|flyout|cancel|tray|error)\]' }) -join "`n    "))
         [TP]::SetCursorPos($cursor0[0], $cursor0[1]) | Out-Null
     }
 } finally {
+    $unused = Test-NoUserInput
     foreach ($h in $wins.Values) { [void][TP]::PostMessage($h, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }
     Start-Sleep 1; Get-Process TPTest* -ErrorAction SilentlyContinue | Stop-Process   # test windows that ignored WM_CLOSE
     Stop-App
-    [TP]::SetCursorPos($cursor0[0], $cursor0[1]) | Out-Null
-    [void][TP]::Front($fg0)
+    if ($unused) { [void][TP]::SetCursorPos($cursor0[0], $cursor0[1]); [void][TP]::Front($fg0) }
     if (-not $NoUserInstance) { Start-UserInstance }
     HLog ("SUMMARY " + (($results.Keys | ForEach-Object { "$_=$($results[$_].Split(' ')[0])" }) -join ' '))
 }

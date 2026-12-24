@@ -4,7 +4,9 @@
     - only while the user has been idle >= 2 min and no game / full-screen app is in front;
     - short bursts; the cursor is put back and focus is given back after each case;
     - only test windows created here (renamed AutoHotkey copies running tests\tpwin.ahk), their
-      taskbar buttons found through UI Automation; Alt and clicks sent with SendInput.
+      taskbar buttons found through UI Automation; Alt and clicks sent with SendInput;
+    - a click or tap goes to a taskbar, its thumbnails, the desktop or a window of the tests only, never to
+      a window of another app: what is at its place is looked up just before it (Place).
   The app under test runs from a staged build with APPDATA / LOCALAPPDATA pointed at a test
   profile, so it never touches the real settings.
 #>
@@ -113,7 +115,21 @@ public static class TP {
   public static uint LastSend;
   static void Send(INPUT[] a) { SendInput((uint)a.Length, a, Marshal.SizeOf(typeof(INPUT))); LastSend = GetTickCount(); }
   public static void Key(ushort vk, bool up) { var i = new INPUT[1]; i[0].type = 1; i[0].ki.vk = vk; i[0].ki.flags = up ? 2 : 0; Send(i); }
-  public static void Click(int x, int y) { SetCursorPos(x, y); System.Threading.Thread.Sleep(40); var i = new INPUT[2]; i[0].type = 0; i[0].mi.dwFlags = 2; i[1].type = 0; i[1].mi.dwFlags = 4; Send(i); }
+  // what is at (x, y): "taskbar", "thumbnails", "desktop", "test" (a window of the tests or of the app under test), or "" for a window of another app
+  public static string Place(int x, int y) {
+    IntPtr h = RootAt(x, y); string c = Cls(h);
+    if (c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd") return "taskbar";
+    if (c == "XamlExplorerHostIslandWindow" || c == "TaskListThumbnailWnd") return "thumbnails";
+    if (c == "Progman" || c == "WorkerW") return "desktop";
+    uint pid; GetWindowThreadProcessId(h, out pid);
+    try { string n = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; if (n == "TaskbarPull" || n.StartsWith("TPTest")) return "test"; } catch (ArgumentException) { }
+    return "";
+  }
+  // false, and no click, when a window of another app is there
+  public static bool Click(int x, int y) {
+    SetCursorPos(x, y); System.Threading.Thread.Sleep(40); if (Place(x, y) == "") return false;
+    var i = new INPUT[2]; i[0].type = 0; i[0].mi.dwFlags = 2; i[1].type = 0; i[1].mi.dwFlags = 4; Send(i); return true;
+  }
   public static void Move(int dx, int dy) { var i = new INPUT[1]; i[0].type = 0; i[0].mi.dx = dx; i[0].mi.dy = dy; i[0].mi.dwFlags = 1; Send(i); }
   // ---- one finger on a virtual touchscreen, like the one a streaming app creates for a tablet's touches (Windows 10 1809 and later)
   [DllImport("user32.dll", SetLastError = true)] static extern IntPtr CreateSyntheticPointerDevice(int type, uint max, int feedback);
@@ -137,6 +153,7 @@ public static class TP {
   public static int TapMs;
   public static bool Tap(int x, int y, int ms) {
     if (!Touchscreen()) return false;
+    if (Place(x, y) == "") { TouchError = 0; return false; }
     var me = System.Threading.Thread.CurrentThread; var was = me.Priority; me.Priority = System.Threading.ThreadPriority.Highest;
     uint t0 = GetTickCount(); bool ok = Contact(x, y, 0x10006);                                                                // down, in range, in contact
     for (int t = 0; ok && t < ms; t += 10) { System.Threading.Thread.Sleep(10); ok = Contact(x, y, 0x20006); }                  // still there
@@ -276,20 +293,36 @@ function Dump-Flyout {
 }
 
 # ---------------------------------------------------------------- input
+# somebody came back to the PC: the test stops before it moves the mouse or clicks
+function Assert-Unused { if (-not (Test-NoUserInput)) { throw 'somebody uses the PC' } }
+function Assert-Place([int]$x, [int]$y) {
+    Assert-Unused
+    if (-not [TP]::Place($x, $y)) { throw "not clicked: a window of another app is at $x,$y [$([TP]::Cls([TP]::RootAt($x, $y)))]" }
+}
 function Send-Click([int]$x, [int]$y, [switch]$Alt) {
+    Assert-Place $x $y
     if ($Alt) { [TP]::Key(0x12, $false); Start-Sleep -Milliseconds 60 }
-    [TP]::Click($x, $y)
-    if ($Alt) { Start-Sleep -Milliseconds 120; [TP]::Key(0x12, $true) }
+    $done = [TP]::Click($x, $y)
+    if ($Alt) {
+        # Alt alone opens the menu of the window in front: with another key in between it does not
+        if (-not $done) { [TP]::Key(0xE8, $false); [TP]::Key(0xE8, $true) }
+        Start-Sleep -Milliseconds 120; [TP]::Key(0x12, $true)
+    }
+    if (-not $done) { throw "not clicked: a window of another app came to $x,$y" }
 }
 # points the mouse at (x, y) with small movements, as a hand does: a taskbar button shows its thumbnails then, and a thumbnail its x
 function Send-Point([int]$x, [int]$y) {
+    Assert-Unused
     [void][TP]::SetCursorPos($x - 6, $y)
     foreach ($i in 1..6) { [TP]::Move(1, 0); Start-Sleep -Milliseconds 30 }
     [void][TP]::SetCursorPos($x, $y); [TP]::Move(1, 0); [TP]::Move(-1, 0)
 }
 
 # a tap with one finger on the virtual touchscreen
-function Send-Tap([int]$x, [int]$y, [int]$Ms = 60) { if (-not [TP]::Tap($x, $y, $Ms)) { throw "Windows did not take the tap (error $([TP]::TouchError))" } }
+function Send-Tap([int]$x, [int]$y, [int]$Ms = 60) {
+    Assert-Place $x $y
+    if (-not [TP]::Tap($x, $y, $Ms)) { throw "no tap at $x,$y (Windows error $([TP]::TouchError); 0: a window of another app came there)" }
+}
 
 # clicks the desktop where no window covers it: the desktop is in front then, and a request still open in the app
 # under test ends. False when windows cover the desktop on every screen
@@ -304,12 +337,14 @@ function Click-Desktop {
     }
     $false
 }
+# the desktop in front, also when windows cover it on every screen
+function Front-Desktop { if (-not (Click-Desktop)) { [void][TP]::Front([TP]::Windows('Progman', $null)[0]) } }
 
 # ---------------------------------------------------------------- test windows
 function Start-TestWindow([string]$Exe, [string]$Title, [string]$Kind = 'plain', [string]$KeyLog = '') {
     $a = @("`"$TestDir\tpwin.ahk`"", "`"$Title`"", $Kind); if ($KeyLog) { $a += "`"$KeyLog`"" }
     Start-Process (Join-Path $TestDir "$Exe.exe") -ArgumentList $a | Out-Null
-    for ($i = 0; $i -lt 50; $i++) { $h = [TP]::FindWindow('AutoHotkeyGUI', $Title); if ($h -ne [IntPtr]::Zero) { return $h }; Start-Sleep -Milliseconds 100 }
+    for ($i = 0; $i -lt 300; $i++) { $h = [TP]::FindWindow('AutoHotkeyGUI', $Title); if ($h -ne [IntPtr]::Zero) { return $h }; Start-Sleep -Milliseconds 100 }
     throw "test window $Title did not appear"
 }
 function Set-TestWindow($h, $screen, [string]$State = 'normal', [int]$Width = 1100, [int]$Height = 750) {
