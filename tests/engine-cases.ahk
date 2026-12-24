@@ -410,24 +410,22 @@ CaseSnapped(c, *) {
 CaseEdges(c, *) {
     pr := TPair(), bad := 0, runs := 0
     for kind in ["pm2", "plain", "unaware"] {
-        h := StartWin(c, kind)
+        win := StartWin(c, kind)
         for i in [1, 2]
             for side in ["left", "right"] {
-                one := pr[i], two := pr[3 - i], wk := one.work, tol := one.scale > 100 ? 2 : 1
-                mid := TPlace(h, TShape(wk, [0.3, 0.2, 0.4, 0.4])), f := FrameRect(h)       ; the width of its borders here
+                one := pr[i], two := pr[3 - i], wk := one.work
+                mid := TPlace(win, TShape(wk, [0.3, 0.2, 0.4, 0.4])), f := FrameRect(win)    ; the width of its borders here
                 wid := Round(0.5 * TWid(wk)), l := side = "left" ? wk.l : wk.r - wid
                 want := {l: l, t: wk.t, r: l + wid, b: wk.b}
-                SetPos(h, {l: l + mid.l - f.l, t: wk.t + mid.t - f.t, r: want.r + mid.r - f.r, b: wk.b + mid.b - f.b}), Sleep(200)
-                r0 := WinRect(h), fr := FrameRect(h), l1 := "", l2 := ""
-                placed := TNear(fr, want, tol)
-                TMoveTo(h, two), there := WinRect(h), whole := Inside(FrameRect(h), Grow(two.work, 1)), l1 := LastLog("move")
-                TMoveTo(h, one), back := WinRect(h), l2 := LastLog("move")
-                ok := placed && whole && RectEq(back, r0) && InStr(l1, "result: OK") && InStr(l2, "result: OK")
+                r0 := TPlace(win, {l: l + mid.l - f.l, t: wk.t + mid.t - f.t, r: want.r + mid.r - f.r, b: wk.b + mid.b - f.b}), fr := FrameRect(win)
+                TMoveTo(win, two), there := WinRect(win), whole := Inside(FrameRect(win), Grow(two.work, 1)), l1 := LastLog("move")
+                TMoveTo(win, one), back := WinRect(win), l2 := LastLog("move")
+                ok := TNear(fr, want, one.scale > 100 ? 2 : 1) && whole && RectEq(back, r0) && InStr(l1, "result: OK") && InStr(l2, "result: OK")
                 runs++, bad += !ok
                 H(Format("  {} {} window, {} edge of {}: visible frame {}, wanted {} | there {} | from {}, back {}{}", ok ? "ok " : "BAD", kind, side, TScr(one)
                     , TDesc(fr), TDesc(want), TDesc(there), TDesc(r0), TDesc(back), ok ? "" : " | engine there: " Tail(l1) " | engine back: " Tail(l2)))
             }
-        Close(h)
+        Close(win)
     }
     Result(c, !bad, Format("{} windows against an edge, {} with a problem (lines above)", runs, bad))
 }
@@ -595,8 +593,9 @@ TShape(wk, shp) {
 TPlace(h, r) {
     if (IsIconic(h) || IsZoomed(h))
         Show(h, 4), Sleep(300)
-    DllCall("SetWindowPos", "ptr", h, "ptr", 1, "int", r.l, "int", r.t, "int", TWid(r), "int", THgt(r), "uint", 0x10)
-    Sleep 300
+    loop 2                                          ; again once it has the other screen's scaling
+        SetPos(h, r), Sleep(150)
+    Bottom(h)
     return WinRect(h)
 }
 

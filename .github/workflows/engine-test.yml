@@ -76,3 +76,11 @@ jobs:
           if (!$p.WaitForExit(240000)) { "timed out"; $p.Kill() }
           Get-Content "$s\out.txt", "$s\o.txt", "$s\e.txt" -Encoding UTF8 -ErrorAction SilentlyContinue
           exit 0
+      - name: Rounding
+        shell: powershell
+        run: |
+          $t = "$env:RUNNER_TEMP\t"; $s = "$t\snap"; Copy-Item ci\probe.ahk $s
+          $p = Start-Process "$s\AhkSnap.exe" -ArgumentList "/ErrorStdOut=UTF-8", "`"$s\probe.ahk`"", "`"$s\p.txt`"", "`"$s`"" -PassThru -RedirectStandardOutput "$s\po.txt" -RedirectStandardError "$s\pe.txt"
+          if (!$p.WaitForExit(60000)) { "timed out"; $p.Kill() }
+          Get-Content "$s\p.txt", "$s\po.txt", "$s\pe.txt" -Encoding UTF8 -ErrorAction SilentlyContinue
+          exit 0
