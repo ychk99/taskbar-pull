@@ -2,6 +2,16 @@
 
 All notable changes to Taskbar Pull. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.1.2 - 2026-12-24
+
+### Fixed
+- A window you send to another screen and back returns to the size and place it had. Before, it
+  got smaller on each trip between screens of different shapes, for example a wide monitor and a
+  tablet.
+- A window keeps its shape on a screen of another shape. If it is too big for that screen, it is
+  made smaller there without being stretched or squeezed, and a window in a corner or against an
+  edge of the screen is in the same place on the new screen.
+
 ## 1.1.1 - 2026-12-17
 
 ### Fixed

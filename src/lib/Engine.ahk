@@ -4,9 +4,11 @@
 ; Clicking a window's button on a taskbar brings that window to the screen whose taskbar was
 ; clicked: minimized windows, background windows, the already-active toggle, combined-button
 ; thumbnails and Alt+click directly on a thumbnail. Maximized windows are maximized on the new
-; screen, with their restore position there too; normal windows keep a proportional size across
-; DPI and end up fully on the screen. A request is kept while another app's prompt (an unlock
-; prompt, for example) that came forward after the click is in use.
+; screen, with their restore position there too; other windows keep their shape and cover the same
+; share of the new screen, at the same place in the free space around them, fully on the screen. A
+; window sent back to the screen it came from, untouched since, gets the size and place it had there.
+; A request is kept while another app's prompt (an unlock prompt, for example) that came forward
+; after the click is in use.
 ; Game guard: no key (mask key or Esc) is ever sent while the foreground window is full-screen
 ; or belongs to a listed game (exe name or path fragment).
 
@@ -16,6 +18,9 @@ global WinEventCb := 0, Hooks := []
 ; another app's prompt in front during a request (an unlock prompt, for example): the request is kept
 ; until PromptMs after the last click or key in it; once it closes, its window has PromptGoneMs to come forward
 global PromptMs := 30000, PromptGoneMs := 5000
+; windows moved to another screen (window handle -> where they were and where they were put), so that a
+; window sent back gets its old rectangle again; at most MovedMax windows, windows that are gone are dropped
+global MovedWins := Map(), MovedMax := 32, MovedSeq := 0
 #Include %A_ScriptDir%\lib\Touch.ahk
 
 EngineInit() {
@@ -460,8 +465,12 @@ MoveWin(h, a, why, activate) {
     src := MonInfo(DllCall("MonitorFromRect", "ptr", RectBuf(wp.n), "uint", 2, "ptr"))
     if !src
         src := MonInfo(srcH)
-    nr := MapRect(wp.n, src.work, tgt.work)
-    errs := ""
+    ; back to the screen it came from and untouched since: the rectangle it had there (over the taskbar
+    ; too, if it was); otherwise the same share of the target screen (MapRect)
+    if (nr := Remembered(h, wp.n, src, tgt))
+        area := tgt.rect, errs := "(back to the size and place it had on this screen) "
+    else
+        nr := MapRect(wp.n, src.work, tgt.work), area := tgt.work, errs := nr.fit < 1 ? "(made smaller to fit, same shape) " : ""
     if maxed {
         if !SetWP(h, 0, 3, nr)        ; restore rectangle on the target screen, show maximized
             errs .= "SetWindowPlacement error " A_LastError "; "
@@ -494,14 +503,18 @@ MoveWin(h, a, why, activate) {
                 errs .= "SetWindowPlacement error " A_LastError "; "
         } else
             errs .= SetPos(h, nr)
-        errs .= Settle(h, nr, tgt.work)
+        errs .= Settle(h, nr, area)
     }
     if activate
         DllCall("SetForegroundWindow", "ptr", h)
     fr := FrameRect(h), onTgt := MonOfWin(h) = tgt.h && !IsIconic(h)
-    full := onTgt && Inside(fr, maxed ? tgt.rect : tgt.work)
+    full := onTgt && Inside(fr, maxed ? tgt.rect : area)
     ; a maximized window may overhang its screen by up to its border (8 px at 100 %): it is moved all the same
     maxOk := onTgt && maxed && IsZoomed(h) && Inside(fr, Grow(tgt.rect, Round(8 * tgt.scale / 100)))
+    if (full || maxOk)
+        Remember(h, wp.n, src, tgt)
+    else if MovedWins.Has(h)
+        MovedWins.Delete(h)
     Log("move", Format("{} | {} | {} -> {} | before: {} | after: {} | {} ms | result: {}{}"
         , why, desc, src.name, MonDesc(tgt), before, PlacementDesc(h), A_TickCount - t0
         , full ? "OK, fully on target screen" : maxOk ? "OK, maximized on target screen" : "FAILED, not fully on target screen"
@@ -549,16 +562,63 @@ Settle(h, r, work) {
     return errs
 }
 
+; The rectangle r on the work area srcWork, placed on the work area tgtWork. Both sides are scaled by
+; one factor, the geometric mean of the width and height ratios: the window keeps its shape and covers
+; the same share of the screen's area, and the way back uses the exact inverse, so a round trip loses
+; nothing. A window that does not fit is made smaller, both sides by the same factor (fit < 1). On each
+; axis it keeps its place in the free space beside it: a window against an edge or in a corner is
+; against the same edge or in the same corner of the new screen.
 ; (AutoHotkey names are case-insensitive: keep local names distinct from the parameters)
 MapRect(r, srcWork, tgtWork) {
     sWid := srcWork.r - srcWork.l, sHgt := srcWork.b - srcWork.t, tWid := tgtWork.r - tgtWork.l, tHgt := tgtWork.b - tgtWork.t
-    k := Min(tWid / sWid, tHgt / sHgt)
-    nw := Min(Round((r.r - r.l) * k), tWid), nh := Min(Round((r.b - r.t) * k), tHgt)
-    cx := tgtWork.l + ((r.l + r.r) / 2 - srcWork.l) * tWid / sWid
-    cy := tgtWork.t + ((r.t + r.b) / 2 - srcWork.t) * tHgt / sHgt
-    nl := Max(tgtWork.l, Min(Round(cx - nw / 2), tgtWork.r - nw)), nt := Max(tgtWork.t, Min(Round(cy - nh / 2), tgtWork.b - nh))
-    return {l: nl, t: nt, r: nl + nw, b: nt + nh}
+    wid := r.r - r.l, hgt := r.b - r.t
+    k := Sqrt(tWid / sWid * tHgt / sHgt)
+    fit := Min(1, tWid / Max(1, wid * k), tHgt / Max(1, hgt * k))
+    nw := Min(Round(wid * k * fit), tWid), nh := Min(Round(hgt * k * fit), tHgt)
+    nl := tgtWork.l + Round(FreeShare(r.l - srcWork.l, sWid - wid) * (tWid - nw))
+    nt := tgtWork.t + Round(FreeShare(r.t - srcWork.t, sHgt - hgt) * (tHgt - nh))
+    return {l: nl, t: nt, r: nl + nw, b: nt + nh, fit: fit}
 }
+
+; where a window sits in the free space beside it on one axis: 0 against the left (top) edge, 1 against
+; the right (bottom) edge; a window as wide (tall) as the work area is centred
+FreeShare(gap, free) => free ? Min(1, Max(0, gap / free)) : 0.5
+
+; The rectangle window h had on screen tgt before Taskbar Pull moved it to screen src, when it is sent back
+; there untouched: same process, same rectangle as where it was put (within 2 px), and both screens with
+; the same work area and scaling as then. Otherwise 0.
+Remembered(h, cur, src, tgt) {
+    if !MovedWins.Has(h)
+        return 0
+    m := MovedWins[h]
+    if (m.pid != PidOf(h) || m.from != ScreenKey(tgt) || m.to != ScreenKey(src) || !RectNear(cur, m.placed, 2))
+        return 0
+    return {l: m.rect.l, t: m.rect.t, r: m.rect.r, b: m.rect.b}
+}
+
+; after a move of window h from screen src, where its rectangle was r, to screen tgt
+Remember(h, r, src, tgt) {
+    global MovedSeq
+    gone := []
+    for w, m in MovedWins
+        if (w = h || !DllCall("IsWindow", "ptr", w) || PidOf(w) != m.pid)
+            gone.Push(w)
+    for w in gone
+        MovedWins.Delete(w)
+    while (MovedWins.Count >= MovedMax) {          ; the window moved longest ago goes first
+        old := 0
+        for w, m in MovedWins
+            if (!old || m.seq < MovedWins[old].seq)
+                old := w
+        MovedWins.Delete(old)
+    }
+    MovedWins[h] := {pid: PidOf(h), from: ScreenKey(src), rect: {l: r.l, t: r.t, r: r.r, b: r.b}
+        , to: ScreenKey(tgt), placed: GetWP(h).n, seq: ++MovedSeq}
+}
+
+; a screen's work area and scaling: a window goes back to its old rectangle only while both are unchanged
+ScreenKey(m) => Format("{},{},{},{} {}%", m.work.l, m.work.t, m.work.r, m.work.b, m.scale)
+RectNear(a, b, d) => Abs(a.l - b.l) <= d && Abs(a.t - b.t) <= d && Abs(a.r - b.r) <= d && Abs(a.b - b.b) <= d
 
 SetPos(h, r) {
     if DllCall("SetWindowPos", "ptr", h, "ptr", 0, "int", r.l, "int", r.t, "int", r.r - r.l, "int", r.b - r.t, "uint", 0x14)

@@ -2,7 +2,8 @@
 ; functions (MoveWin, ClickAt, OnWinEvent) are called directly with test windows (tpwin.ahk), so
 ; the tests can run on a locked PC or while someone uses it: the test windows never take the
 ; focus, are cloaked (never drawn) unless "visible" is passed, and the prompt window is invisible
-; and click-through. Started by tests\run-engine.ps1:
+; and click-through. The R cases send windows back and forth between screens of different shapes;
+; R1 needs no window at all. Started by tests\run-engine.ps1:
 ;   TaskbarPull.exe engine-cases.ahk <results file> <test dir> [<cases, comma-separated>] [visible]
 ; <test dir> holds lib\ (the engine under test), tpwin.ahk, TPTestW.exe and TPTestP.exe.
 #Requires AutoHotkey v2.0
@@ -48,7 +49,8 @@ Main() {
     for c in [["M1", CaseMax, "plain"], ["M2", CaseMax, "pm2"], ["M3", CaseMax, "keep"], ["M4", CaseMinMax, "keep"]
             , ["N1", CaseNormal, false], ["N2", CaseNormal, true], ["O1", CaseOverhang, ""]
             , ["P1", CasePrompt, "foreground"], ["P2", CasePrompt, "restored"], ["P3", CasePromptOld, ""], ["P4", CasePromptUnused, ""]
-            , ["P5", CasePromptNew, ""]] {
+            , ["P5", CasePromptNew, ""], ["R1", CaseMapping, ""], ["R2", CaseRoundTrips, ""], ["R3", CaseTooTall, ""]
+            , ["R4", CaseResized, ""], ["R5", CaseWorkArea, ""], ["R6", CaseMaxTrips, ""], ["R7", CaseMinTrips, ""]] {
         if (Only != "" && !InStr("," Only ",", "," c[1] ","))
             continue
         try c[2].Call(c[1], c[3])
@@ -191,6 +193,165 @@ CasePromptUnused(c, *) {
     Close(p)
 }
 
+; ---------------------------------------------------------------- round trips between screens of different shapes
+; R1: the mapping alone (MapRect, no window) for pairs of work areas: windows of five shapes and places
+; go there and back 5 times, starting on either screen. The size comes back to the pixel, or within
+; 1 px when the window starts on the screen with more pixels (the other one cannot tell them all apart);
+; it is the same after every round trip, and a window against an edge is against the same edge on both
+; screens.
+CaseMapping(c, *) {
+    pairs := [["3200x2016 and 2560x1368 (a tablet and a 16:9 screen)", {l: 0, t: 0, r: 3200, b: 2016}, {l: -2560, t: 0, r: 0, b: 1368}]
+        , ["3840x2064 and 2560x1368", {l: -3840, t: -360, r: 0, b: 1704}, {l: 0, t: 0, r: 2560, b: 1368}]
+        , ["3840x2064 and 1920x1032", {l: 0, t: 0, r: 3840, b: 2064}, {l: -1920, t: 0, r: 0, b: 1032}]
+        , ["1440x2488 (portrait) and 2560x1368", {l: 2560, t: -600, r: 4000, b: 1888}, {l: 0, t: 0, r: 2560, b: 1368}]]
+    shapes := [[0.13, 0.09, 0.55, 0.55], [0.25, 0.25, 0.5, 0.5], [0, 0, 0.33, 0.45], [0.62, 0.5, 0.38, 0.5], [0.4, 0.3, 0.2, 0.15]]
+    runs := 0, bad := 0, exact := 0
+    for pr in pairs
+        for dir in [[pr[2], pr[3]], [pr[3], pr[2]]] {
+            one := dir[1], two := dir[2]
+            for shp in shapes {
+                r0 := TShape(one, shp), cur := r0, first := 0, there1 := 0, sizes := "", ok := true
+                atL := shp[1] = 0, atT := shp[2] = 0, atR := shp[1] + shp[3] >= 0.999, atB := shp[2] + shp[4] >= 0.999
+                loop 5 {
+                    there := MapRect(cur, one, two), cur := MapRect(there, two, one)
+                    if (A_Index = 1)
+                        first := cur, there1 := there
+                    ok := ok && Abs(TWid(cur) - TWid(r0)) <= 1 && Abs(THgt(cur) - THgt(r0)) <= 1
+                        && TWid(cur) = TWid(first) && THgt(cur) = THgt(first)
+                        && (!atL || there.l = two.l && cur.l = one.l) && (!atT || there.t = two.t && cur.t = one.t)
+                        && (!atR || there.r = two.r && cur.r = one.r) && (!atB || there.b = two.b && cur.b = one.b)
+                    sizes .= (A_Index > 1 ? ", " : "") TWid(cur) "x" THgt(cur)
+                }
+                runs++, bad += !ok, exact += TWid(cur) = TWid(r0) && THgt(cur) = THgt(r0)
+                H(Format("  {} {}, starting on {}x{}: {} | there {} | back after round trips 1-5: {} | at {},{}"
+                    , ok ? "ok " : "BAD", pr[1], TWid(one), THgt(one), TDesc(r0), TDesc(there1), sizes, cur.l, cur.t))
+            }
+        }
+    Result(c, !bad, Format("{} runs of 5 round trips, {} with a problem (lines above); size back to the pixel in {} of {}"
+        , runs, bad, exact, runs))
+}
+
+; R2: a window goes 5 times to the screen whose shape differs most and back: it gets exactly the
+; rectangle it had on each screen, and on the other screen the one worked out by TExpect
+CaseRoundTrips(c, *) {
+    pr := TPair(), one := pr[1], two := pr[2]
+    h := StartWin(c, "plain")
+    r0 := TPlace(h, TShape(one.work, [0.13, 0.09, 0.55, 0.55]))
+    want := TExpect(r0, one.work, two.work), ok := true, trail := "", first := 0
+    loop 5 {
+        TMoveTo(h, two), there := WinRect(h), l1 := LastLog("move")
+        TMoveTo(h, one), back := WinRect(h), l2 := LastLog("move")
+        if (A_Index = 1)
+            first := there
+        ok := ok && RectEq(back, r0) && RectEq(there, first) && InStr(l1, "result: OK") && InStr(l2, "result: OK")
+        trail .= Format(" | round trip {}: {} there, {} back", A_Index, TDesc(there), TDesc(back))
+    }
+    ok := ok && TNear(first, want, 1)
+    Result(c, ok, Format("{} and {} | start {} | expected there {}{}", TScr(one), TScr(two), TDesc(r0), TDesc(want), trail))
+    Close(h)
+}
+
+; R3: a window as tall as its whole screen (over the taskbar, like a game in a borderless window) is too
+; tall for the other screen: there it is made smaller with the same shape, inside the work area; sent
+; back, it gets exactly its old rectangle
+CaseTooTall(c, *) {
+    if !(o := TTallPair())
+        return Result(c, false, "no two screens where a window as tall as one screen is too tall for the other")
+    one := o[1], two := o[2]
+    h := StartWin(c, "plain")
+    r0 := TPlace(h, TTall(one))
+    want := TExpect(r0, one.work, two.work)
+    TMoveTo(h, two), there := WinRect(h), l1 := LastLog("move")
+    TMoveTo(h, one), back := WinRect(h), l2 := LastLog("move")
+    ok := TNear(there, want, 1) && Inside(there, two.work) && Abs(TWid(there) - THgt(there) * TWid(r0) / THgt(r0)) <= 1
+        && RectEq(back, r0) && InStr(l1, "result: OK") && InStr(l2, "result: OK")
+    Result(c, ok, Format("{} -> {} | start {} | there {}, expected {} (same shape: {} wide for {} high) | back {} | engine there: {} | engine back: {}"
+        , TScr(one), TScr(two), TDesc(r0), TDesc(there), TDesc(want), Round(THgt(there) * TWid(r0) / THgt(r0), 1), THgt(there)
+        , TDesc(back), Tail(l1), Tail(l2)))
+    Close(h)
+}
+
+; R4: a window resized by hand on the other screen goes back with the proportional size of its new
+; rectangle, not with its old one
+CaseResized(c, *) {
+    pr := TPair(), one := pr[1], two := pr[2]
+    h := StartWin(c, "plain")
+    r0 := TPlace(h, TShape(one.work, [0.13, 0.09, 0.55, 0.55]))
+    TMoveTo(h, two), there := WinRect(h)
+    hand := TPlace(h, {l: there.l + 30, t: there.t + 20, r: there.r - 90, b: there.b - 60})     ; as if resized by hand
+    want := TExpect(hand, two.work, one.work)
+    TMoveTo(h, one), back := WinRect(h), line := LastLog("move")
+    ok := TNear(back, want, 1) && !RectEq(back, r0) && !InStr(line, "back to the size and place") && InStr(line, "result: OK")
+    Result(c, ok, Format("{} -> {}: {} | resized there to {} | back: {}, expected {} (the old rectangle was {}) | engine: {}"
+        , TScr(one), TScr(two), TDesc(there), TDesc(hand), TDesc(back), TDesc(want), TDesc(r0), Tail(line)))
+    Close(h)
+}
+
+; R5: when the work area of the screen a window came from has changed since it left (here its record is
+; changed, as if the taskbar of that screen had grown by 40 px), the window goes back with the
+; proportional size, not with its old rectangle
+CaseWorkArea(c, *) {
+    global MovedWins
+    if !(o := TTallPair())
+        return Result(c, false, "no two screens where a window as tall as one screen is too tall for the other")
+    one := o[1], two := o[2]
+    h := StartWin(c, "plain")
+    r0 := TPlace(h, TTall(one))
+    TMoveTo(h, two), there := WinRect(h)
+    try {
+        MovedWins[h].from := %"ScreenKey"%({work: {l: one.work.l, t: one.work.t, r: one.work.r, b: one.work.b - 40}, scale: one.scale})
+        note := "work area of " one.name " recorded 40 px shorter"
+    } catch as e
+        note := "no record of the move to change: " e.Message
+    want := TExpect(there, two.work, one.work)
+    TMoveTo(h, one), back := WinRect(h), line := LastLog("move")
+    ok := TNear(back, want, 1) && !RectEq(back, r0) && !InStr(line, "back to the size and place") && InStr(line, "result: OK")
+    Result(c, ok, Format("{} -> {}: {} | {} | back: {}, expected {} (the old rectangle was {}) | engine: {}"
+        , TScr(one), TScr(two), TDesc(there), note, TDesc(back), TDesc(want), TDesc(r0), Tail(line)))
+    Close(h)
+}
+
+; R6: a maximized window goes there and back 3 times: maximized on each screen, with exactly the restore
+; rectangle it had on each one
+CaseMaxTrips(c, *) {
+    pr := TPair(), one := pr[1], two := pr[2]
+    h := StartWin(c, "plain")
+    TPlace(h, TShape(one.work, [0.13, 0.09, 0.55, 0.55]))
+    Show(h, 3), Sleep(600)
+    if !(IsZoomed(h) && MonOfWin(h) = one.h)
+        throw Error("the test window could not be maximized on " one.name)
+    r0 := GetWP(h).n, want := TExpect(r0, one.work, two.work), ok := true, trail := "", first := 0
+    loop 3 {
+        TMoveTo(h, two), sa := State(h), ra := GetWP(h).n
+        TMoveTo(h, one), sb := State(h), rb := GetWP(h).n
+        if (A_Index = 1)
+            first := ra
+        ok := ok && sa.max && sa.mon = two.h && sb.max && sb.mon = one.h && RectEq(ra, first) && RectEq(rb, r0)
+        trail .= Format(" | round trip {}: restore {} there, {} back", A_Index, TDesc(ra), TDesc(rb))
+    }
+    ok := ok && TNear(first, want, 1)
+    Result(c, ok, Format("maximized window, {} and {} | restore rectangle at the start {}, expected there {}{}"
+        , TScr(one), TScr(two), TDesc(r0), TDesc(want), trail))
+    Close(h)
+}
+
+; R7: a minimized window goes there and back (restored on each screen, minimized again in between): it
+; gets exactly its old rectangle back
+CaseMinTrips(c, *) {
+    pr := TPair(), one := pr[1], two := pr[2]
+    h := StartWin(c, "plain")
+    r0 := TPlace(h, TShape(one.work, [0.13, 0.09, 0.55, 0.55]))
+    Show(h, 7), Sleep(400)
+    TMoveTo(h, two), there := WinRect(h), sa := State(h)
+    Show(h, 7), Sleep(400)
+    TMoveTo(h, one), back := WinRect(h), sb := State(h)
+    want := TExpect(r0, one.work, two.work)
+    ok := !sa.min && sa.mon = two.h && TNear(there, want, 1) && !sb.min && sb.mon = one.h && RectEq(back, r0)
+    Result(c, ok, Format("minimized window, {} and {} | start {} | there {}, expected {} | back {}"
+        , TScr(one), TScr(two), TDesc(r0), TDesc(there), TDesc(want), TDesc(back)))
+    Close(h)
+}
+
 ; ---------------------------------------------------------------- helpers
 H(msg) => FileAppend(FormatTime(, "HH:mm:ss") "." A_MSec " " msg "`n", ResFile, "UTF-8")
 
@@ -297,3 +458,76 @@ LastLog(kind) {
 
 ; an engine log line without its time and, for moves, without the window description (keeps the results short)
 Tail(line) => (p := InStr(line, " | before:")) ? SubStr(line, p + 3) : (p := InStr(line, "] ")) ? SubStr(line, p + 2) : line
+
+; ---------------------------------------------------------------- helpers of the R cases
+; The rule, worked out here on its own: both sides scaled by the geometric mean of the work-area ratios,
+; made smaller with the same shape when that does not fit, at the same share of the free space beside
+; the window on each axis
+TExpect(r, fromWork, toWork) {
+    fromW := TWid(fromWork), fromH := THgt(fromWork), toW := TWid(toWork), toH := THgt(toWork)
+    wid := TWid(r), hgt := THgt(r), k := Sqrt(toW / fromW * toH / fromH)
+    f := Min(1, toW / (wid * k), toH / (hgt * k))
+    nw := Min(Round(wid * k * f), toW), nh := Min(Round(hgt * k * f), toH)
+    nl := toWork.l + Round(TShare(r.l - fromWork.l, fromW - wid) * (toW - nw))
+    nt := toWork.t + Round(TShare(r.t - fromWork.t, fromH - hgt) * (toH - nh))
+    return {l: nl, t: nt, r: nl + nw, b: nt + nh}
+}
+TShare(gap, free) => free ? Min(1, Max(0, gap / free)) : 0.5
+
+; the two connected screens whose work areas differ most in shape, the larger one first
+TPair() {
+    list := ScreenList(), best := -1, pr := 0
+    for i, x in list
+        for j, y in list
+            if (j > i && (d := Abs(Ln(TWid(x.work) / THgt(x.work) * THgt(y.work) / TWid(y.work)))) > best)
+                best := d, pr := [x, y]
+    if !pr
+        throw Error("needs two screens")
+    return TWid(pr[1].work) * THgt(pr[1].work) >= TWid(pr[2].work) * THgt(pr[2].work) ? pr : [pr[2], pr[1]]
+}
+
+; those two screens in the order in which a window as tall as the first screen is too tall for the
+; second one's work area at the same share of the area (0 when neither order is)
+TTallPair() {
+    pr := TPair()
+    for o in [pr, [pr[2], pr[1]]]
+        if (TScale(o[1], o[2]) * THgt(o[1].rect) > THgt(o[2].work) + 2)
+            return o
+    return 0
+}
+TScale(one, two) => Sqrt(TWid(two.work) / TWid(one.work) * THgt(two.work) / THgt(one.work))
+
+; a window as tall as screen m (from its top to its bottom, over the taskbar) and 40 % as wide
+TTall(m) {
+    wd := Round(0.4 * TWid(m.work)), l := m.work.l + Round(0.3 * TWid(m.work))
+    return {l: l, t: m.rect.t, r: l + wd, b: m.rect.b}
+}
+
+; a rectangle at a share of work area wk: [left, top, width, height]; a side whose share reaches 1 is against that edge
+TShape(wk, shp) {
+    wid := Round(shp[3] * TWid(wk)), hgt := Round(shp[4] * THgt(wk))
+    l := shp[1] + shp[3] >= 0.999 ? wk.r - wid : wk.l + Round(shp[1] * TWid(wk))
+    t := shp[2] + shp[4] >= 0.999 ? wk.b - hgt : wk.t + Round(shp[2] * THgt(wk))
+    return {l: l, t: t, r: l + wid, b: t + hgt}
+}
+
+; test window h at window rectangle r, at the bottom of the z-order, not activated; returns where it is then
+TPlace(h, r) {
+    if (IsIconic(h) || IsZoomed(h))
+        Show(h, 4), Sleep(300)
+    DllCall("SetWindowPos", "ptr", h, "ptr", 1, "int", r.l, "int", r.t, "int", TWid(r), "int", THgt(r), "uint", 0x10)
+    Sleep 300
+    return WinRect(h)
+}
+
+TMoveTo(h, m) {
+    MoveWin(h, {mon: m}, "engine test", false)
+    Bottom(h)
+    Sleep 300
+}
+
+TWid(r) => r.r - r.l
+THgt(r) => r.b - r.t
+TDesc(r) => Format("{}x{} at {},{}", TWid(r), THgt(r), r.l, r.t)
+TNear(a, b, d) => Abs(a.l - b.l) <= d && Abs(a.t - b.t) <= d && Abs(a.r - b.r) <= d && Abs(a.b - b.b) <= d
+TScr(m) => Format("{} ({}x{} work area, {}%)", m.name, TWid(m.work), THgt(m.work), m.scale)

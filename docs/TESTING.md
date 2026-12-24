@@ -97,7 +97,7 @@ pictures show each window as it opens with the mouse: no access-key underlines.
 ## Engine cases (`run-engine.ps1`)
 
 No mouse or keyboard input and no hooks: `tests\engine-cases.ahk` calls the engine's own functions
-(`MoveWin`, `ClickAt`, `OnWinEvent`) of the build in `-AppDir` with test windows from `tests\tpwin.ahk`,
+(`MoveWin`, `MapRect`, `ClickAt`, `OnWinEvent`) of the build in `-AppDir` with test windows from `tests\tpwin.ahk`,
 so these cases also run on a locked PC or while someone uses it. The test windows never take the
 focus and are cloaked (`-Visible` draws them); the prompt window is invisible and click-through.
 
@@ -113,6 +113,13 @@ focus and are cloaked (`-Visible` draws them); the prompt window is invisible an
 | P3 | A click into a prompt that was already there before the click cancels the request, as before |
 | P4 | A prompt that came forward but is not used ends the request |
 | P5 | A prompt that appears after the click without taking the foreground: a click in it keeps the request |
+| R1 | The placement rule alone, no window: for a tablet (3200x2016 work area) and a 16:9 screen (2560x1368), 3840x2064 and 2560x1368, 3840x2064 and 1920x1032, and a portrait screen (1440x2488) and 2560x1368, windows of five shapes and places go there and back 5 times, starting on either screen: the size comes back to the pixel (within 1 px when the window starts on the screen with more pixels), does not change after the first round trip, and a window against an edge is against the same edge on both screens |
+| R2 | A window goes there and back 5 times between the two connected screens whose shapes differ most: exactly the same rectangle on each screen every time; on the other screen, the same shape and the same share of the work area |
+| R3 | A window as tall as its whole screen (over the taskbar, like a game in a borderless window) is too tall for the other screen: made smaller there with the same shape, inside the work area; sent back, exactly its old rectangle |
+| R4 | A window resized by hand on the other screen goes back with the proportional size of its new rectangle, not with its old one |
+| R5 | When the work area of the screen a window came from has changed since (the test changes the record, as if the taskbar of that screen had grown by 40 px), it goes back with the proportional size, not with its old rectangle |
+| R6 | A maximized window, 3 round trips: maximized on each screen, with exactly the same restore rectangle there each time |
+| R7 | A minimized window sent there and back: restored on each screen, and back exactly at its old rectangle |
 
 ## Test PCs
 
