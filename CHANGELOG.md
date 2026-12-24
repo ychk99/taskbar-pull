@@ -11,6 +11,8 @@ All notable changes to Taskbar Pull. Versions follow [Semantic Versioning](https
 - A window keeps its shape on a screen of another shape. If it is too big for that screen, it is
   made smaller there without being stretched or squeezed, and a window in a corner or against an
   edge of the screen is in the same place on the new screen.
+- A window snapped to a part of the screen moves with the size it has there. Before, it went back to
+  the size it had before you snapped it.
 
 ## 1.1.1 - 2026-12-17
 

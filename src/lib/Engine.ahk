@@ -462,15 +462,16 @@ MoveWin(h, a, why, activate) {
     wp := GetWP(h)
     iconic := IsIconic(h), zoomed := IsZoomed(h)
     maxed := zoomed || (iconic && (wp.flags & 2))
-    src := MonInfo(DllCall("MonitorFromRect", "ptr", RectBuf(wp.n), "uint", 2, "ptr"))
+    r0 := NormalRect(h), f0 := iconic || zoomed ? r0 : FrameRect(h)
+    src := MonInfo(DllCall("MonitorFromRect", "ptr", RectBuf(r0), "uint", 2, "ptr"))
     if !src
         src := MonInfo(srcH)
     ; back to the screen it came from and untouched since: the rectangle it had there (over the taskbar
     ; too, if it was); otherwise the same share of the target screen (MapRect)
-    if (nr := Remembered(h, wp.n, src, tgt))
-        area := tgt.rect, errs := "(back to the size and place it had on this screen) "
+    if (nr := Remembered(h, r0, src, tgt))
+        area := nr.over ? tgt.rect : tgt.work, errs := "(back to the size and place it had on this screen) "
     else
-        nr := MapRect(wp.n, src.work, tgt.work), area := tgt.work, errs := nr.fit < 1 ? "(made smaller to fit, same shape) " : ""
+        nr := MapRect(r0, src.work, tgt.work), area := tgt.work, errs := nr.fit < 1 ? "(made smaller to fit, same shape) " : ""
     if maxed {
         if !SetWP(h, 0, 3, nr)        ; restore rectangle on the target screen, show maximized
             errs .= "SetWindowPlacement error " A_LastError "; "
@@ -512,7 +513,7 @@ MoveWin(h, a, why, activate) {
     ; a maximized window may overhang its screen by up to its border (8 px at 100 %): it is moved all the same
     maxOk := onTgt && maxed && IsZoomed(h) && Inside(fr, Grow(tgt.rect, Round(8 * tgt.scale / 100)))
     if (full || maxOk)
-        Remember(h, wp.n, src, tgt)
+        Remember(h, r0, f0, src, tgt)
     else if MovedWins.Has(h)
         MovedWins.Delete(h)
     Log("move", Format("{} | {} | {} -> {} | before: {} | after: {} | {} ms | result: {}{}"
@@ -543,6 +544,11 @@ FixRestore(h, nr, tgt) {
 }
 
 RestoreMon(h) => DllCall("MonitorFromRect", "ptr", RectBuf(GetWP(h).n), "uint", 2, "ptr")
+
+; The rectangle a window is moved with: where it is on the screen, or its restore rectangle while it is
+; minimized or maximized. For a window snapped to a part of the screen the restore rectangle is the one
+; from before it was snapped, so it is not used while the window can be seen.
+NormalRect(h) => (IsIconic(h) || IsZoomed(h)) ? GetWP(h).n : WinRect(h)
 
 ; apply the final rectangle after the window crossed to the new DPI, then fit it into the work area
 Settle(h, r, work) {
@@ -586,18 +592,19 @@ FreeShare(gap, free) => free ? Min(1, Max(0, gap / free)) : 0.5
 
 ; The rectangle window h had on screen tgt before Taskbar Pull moved it to screen src, when it is sent back
 ; there untouched: same process, same rectangle as where it was put (within 2 px), and both screens with
-; the same work area and scaling as then. Otherwise 0.
+; the same work area and scaling as then. Otherwise 0. over: it was over the taskbar there.
 Remembered(h, cur, src, tgt) {
     if !MovedWins.Has(h)
         return 0
     m := MovedWins[h]
     if (m.pid != PidOf(h) || m.from != ScreenKey(tgt) || m.to != ScreenKey(src) || !RectNear(cur, m.placed, 2))
         return 0
-    return {l: m.rect.l, t: m.rect.t, r: m.rect.r, b: m.rect.b}
+    return {l: m.rect.l, t: m.rect.t, r: m.rect.r, b: m.rect.b, over: m.over}
 }
 
-; after a move of window h from screen src, where its rectangle was r, to screen tgt
-Remember(h, r, src, tgt) {
+; after a move of window h from screen src, where its rectangle was r and its visible frame fr, to screen
+; tgt. A window that was partly beyond the edge of its screen comes back inside the work area.
+Remember(h, r, fr, src, tgt) {
     global MovedSeq
     gone := []
     for w, m in MovedWins
@@ -613,7 +620,8 @@ Remember(h, r, src, tgt) {
         MovedWins.Delete(old)
     }
     MovedWins[h] := {pid: PidOf(h), from: ScreenKey(src), rect: {l: r.l, t: r.t, r: r.r, b: r.b}
-        , to: ScreenKey(tgt), placed: GetWP(h).n, seq: ++MovedSeq}
+        , over: Inside(fr, src.rect) && !Inside(fr, src.work)
+        , to: ScreenKey(tgt), placed: NormalRect(h), seq: ++MovedSeq}
 }
 
 ; a screen's work area and scaling: a window goes back to its old rectangle only while both are unchanged
