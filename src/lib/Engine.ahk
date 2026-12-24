@@ -12,15 +12,17 @@
 ; Game guard: no key (mask key or Esc) is ever sent while the foreground window is full-screen
 ; or belongs to a listed game (exe name or path fragment).
 
-global Armed := 0, Mask := 0, LastFg := 0, EngineOn := false
+global Armed := 0, Mask := 0, LastFg := 0, FgSeen := 0, EngineOn := false
 global ShellClasses := Map(), ShellExes := Map()
 global WinEventCb := 0, Hooks := []
 ; another app's prompt in front during a request (an unlock prompt, for example): the request is kept
 ; until PromptMs after the last click or key in it; once it closes, its window has PromptGoneMs to come forward
 global PromptMs := 30000, PromptGoneMs := 5000
 ; the window that was active before the click, when it is the one picked, is in front again a few ms after the
-; mouse button is released: PickMs is the limit. The thumbnails close by themselves 0.4 s after the mouse leaves them
-global PickMs := 300, AppButtonAt := TouchButton      ; (root, x, y): is the point on an app button of the taskbar?
+; mouse button is released: PickMs is the limit. The thumbnails close by themselves 0.4 s after the mouse leaves
+; them. Picked with its button, it must still be in front PickHoldMs later (Windows did not minimize it)
+global PickMs := 300, PickHoldMs := 120
+global AppButtonAt := TouchButton       ; (root, x, y): is the point on an app button of the taskbar?
 ; windows moved to another screen (window handle -> where they were and where they were put), so that a
 ; window sent back gets its old rectangle again; at most MovedMax windows, windows that are gone are dropped
 global MovedWins := Map(), MovedMax := 32, MovedSeq := 0
@@ -41,7 +43,7 @@ EngineInit() {
 
 ; Installs the mouse hotkey and the WinEvent hooks. Nothing is hooked before this is called.
 EngineStart() {
-    global WinEventCb, Hooks, LastFg, EngineOn
+    global WinEventCb, Hooks, LastFg, FgSeen, EngineOn
     if EngineOn
         return
     PM()
@@ -51,7 +53,7 @@ EngineStart() {
         Hooks.Push(DllCall("SetWinEventHook", "uint", rng[1], "uint", rng[2], "ptr", 0, "ptr", WinEventCb
             , "uint", 0, "uint", 0, "uint", 2, "ptr"))     ; out of context, skip own process
     fg0 := DllCall("GetForegroundWindow", "ptr")
-    LastFg := IsRealWin(fg0) ? fg0 : 0
+    LastFg := IsRealWin(fg0) ? fg0 : 0, FgSeen := fg0
     Hotkey("~*LButton", (*) => OnClick(), "On")
     EngineOn := true
     if S.PlainClick
@@ -159,7 +161,9 @@ ClickOrigin(cls := "") {
     if IsRealWin(fg)
         LastFg := fg
     before := DllCall("IsWindow", "ptr", LastFg) ? LastFg : 0
-    return {fg: fg, before: before, beforeMon: before ? MonOfWin(before) : 0, beforeIconic: before ? IsIconic(before) : 0
+    ; Pressing the mouse button on a taskbar while the desktop is in front leaves no window in front until the button
+    ; is released. A quick click can be over by now: the last event says what was in front before it
+    return {fg: fg, front: WinCls(!fg || fg = before ? FgSeen : fg), before: before, beforeMon: before ? MonOfWin(before) : 0, beforeIconic: before ? IsIconic(before) : 0
         , wins: IsThumbs(cls) ? TaskWindows() : []}
 }
 
@@ -217,11 +221,11 @@ WatchFg(a) {
 ; desktop or a taskbar is in front. No window event tells that from its coming back by itself when the thumbnails
 ; close, so PickTick looks which window is in front until shortly after the click.
 PickStart(a, x, y, cls, old) {
-    a.wins := old.wins, a.pick := 0, thumbs := IsThumbs(cls), front := WinCls(old.fg)
+    a.wins := old.wins, a.pick := 0, thumbs := IsThumbs(cls)
     if (!a.before || a.beforeIconic)
         return
-    if (thumbs || (IsBar(cls) && (IsBar(front) || front = "Progman" || front = "WorkerW") && AppButtonAt(RootAt(x, y), x, y))) {
-        a.pick := {x: x, y: y, at: A_TickCount, thumbs: thumbs, cls: cls, mouse: a.kind != "touch", off: false}
+    if (thumbs || (IsBar(cls) && (IsBar(old.front) || old.front = "Progman" || old.front = "WorkerW") && AppButtonAt(RootAt(x, y), x, y))) {
+        a.pick := {x: x, y: y, at: A_TickCount, back: 0, thumbs: thumbs, cls: cls, mouse: a.kind != "touch", off: false}
         SetTimer(PickTick, 15)
     }
 }
@@ -232,14 +236,20 @@ PickTick(now := 0) {
         SetTimer(PickTick, 0)
         return
     }
-    p := a.pick
+    p := a.pick, t := A_TickCount
     if !now                 ; the code-only tests say what they want it to see
         now := PickNow(p)
-    if now.down
-        p.at := A_TickCount, p.off := now.off
-    else if (p.off || A_TickCount - p.at > PickMs)      ; let go somewhere else, or too late
+    if now.down {
+        p.at := t, p.off := now.off
+        return
+    }
+    if (now.fg != a.before || now.thumbs)
+        p.back := 0
+    else if (!p.back && t - p.at <= PickMs)
+        p.back := t
+    if (p.off || (!p.back && t - p.at > PickMs))        ; let go somewhere else, or too late
         a.pick := 0
-    else if (now.fg = a.before && !now.thumbs) {
+    else if (p.back && t - p.back >= (p.thumbs ? 0 : PickHoldMs)) {
         a.pick := 0
         if !ClosedOne(a) {
             a.done := true
@@ -426,11 +436,12 @@ CheckMenuMode(n, skipped) {
 
 ; ---------------------------------------------------------------- window events
 OnWinEvent(hHook, event, hwnd, idObject, idChild, thread, time) {
-    global Armed, LastFg
+    global Armed, LastFg, FgSeen
     if (idObject != 0)
         return
     PM()
     if (event = 3) {
+        FgSeen := hwnd
         real := IsRealWin(hwnd)
         if real
             LastFg := hwnd

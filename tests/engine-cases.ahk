@@ -251,7 +251,7 @@ CasePickedBar(c, *) {
             , ["the desktop in front, no app button", desk, false, false], ["its app in front", a, true, false]] {
         PlaceNormal(a, Src)
         OnButton := row[3], Pick("Shell_SecondaryTrayWnd", row[2], a, [])
-        See(row[2]), See(a), Sleep(300)
+        See(row[2]), See(a), Sleep(150), See(a), Sleep(300)
         moved := MonOfWin(a) = Tgt.h, ok := moved = row[4] && IsObject(Armed) != moved
         note .= " | " row[1] ": " (ok ? "" : "WRONG, ") (moved ? "moved" : "not moved"), bad += !ok
         Disarm()
@@ -603,8 +603,8 @@ StartRequest() {
 ; window and wins had taskbar buttons; what the engine sees after it: the window in front, whether the thumbnails
 ; are there, whether a mouse button is down, and with the mouse somewhere else
 Pick(cls, front, a, wins, iconic := false) {
-    %"Arm"%("plain", Tgt.work.l + 9, Tgt.work.t + 9, Tgt, cls, {fg: front, before: a, beforeMon: Src.h, beforeIconic: iconic, wins: wins})
-    Armed.fgWatch := false
+    %"Arm"%("plain", Tgt.work.l + 9, Tgt.work.t + 9, Tgt, cls, {fg: front, front: WinCls(front), before: a, beforeMon: Src.h, beforeIconic: iconic, wins: wins})
+    Armed.fgWatch := false, SetTimer(%"PickTick"%, 0)   ; See calls it instead of the timer
 }
 See(front, thumbs := false, down := false, off := false) => %"PickTick"%({fg: front, thumbs: thumbs, down: down, off: off})
 
