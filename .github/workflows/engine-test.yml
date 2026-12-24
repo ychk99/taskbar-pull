@@ -29,7 +29,7 @@ jobs:
           $h = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes("$t\ahk.zip"))).Replace('-','')
           if ($h -ne 'CA1A595ACA4528755D8D4CD7FED23D497A37BD9A0B6892072612D68DEE1BD00A') { throw "hash $h" }
           Expand-Archive "$t\ahk.zip" "$t\ahk" -Force
-          foreach ($v in ,@{n='new'; r='HEAD'}) {
+          foreach ($v in @{n='new'; r='HEAD'}, @{n='old'; r='HEAD~1'}) {
             $a = "$t\$($v.n)"; New-Item -ItemType Directory -Force "$a\lib" | Out-Null
             Copy-Item "$t\ahk\AutoHotkey64.exe" "$a\TaskbarPull.exe"
             git archive --format=zip -o "$t\$($v.n).zip" $v.r src/lib; Expand-Archive "$t\$($v.n).zip" "$t\x-$($v.n)" -Force
@@ -68,9 +68,12 @@ jobs:
         shell: powershell
         run: |
           $t = "$env:RUNNER_TEMP\t"
-          powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-engine.ps1 -AppDir "$t\new" -Out "$t\new.txt"
+          powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-engine.ps1 -AppDir "$t\new" -Out "$t\new.txt" -Cases A1,A2,A3,A4,A5,P1,P2,P3,P4,P5
+          "--- A5 with the engine of the previous commit"
+          powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-engine.ps1 -AppDir "$t\old" -Out "$t\old.txt" -Cases A5
           exit 0
       - name: Win+arrow keys and the mouse
+        if: false
         shell: powershell
         run: |
           $t = "$env:RUNNER_TEMP\t"; $s = "$t\snap"

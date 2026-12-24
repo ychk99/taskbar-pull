@@ -55,7 +55,10 @@ function Open-Thumb([string]$title, [string]$exe) {
 $Win10 = [Environment]::OSVersion.Version.Build -lt 22000
 function Click-OpenThumb([int]$x, [int]$y) { if ($Win10) { Send-Click $x $y } else { Send-Click $x $y -Alt } }
 function Restart-App([hashtable]$General = @{}, [hashtable]$Guard = @{}) {
-    Stop-App; Write-Settings $Profile $General $Guard; [void](Start-App $Profile); Start-Sleep -Milliseconds 1500
+    Stop-App; Write-Settings $Profile $General $Guard; $n = @(Get-AppLog $Profile).Count; [void](Start-App $Profile)
+    # it lists the screens at the end of its start, which takes several seconds on a busy PC
+    for ($i = 0; $i -lt 150 -and -not (Get-AppLog $Profile | Select-Object -Skip $n | Where-Object { $_ -like '*`[start`] screens:*' }); $i++) { Start-Sleep -Milliseconds 100 }
+    Start-Sleep -Milliseconds 1200
 }
 
 if (-not $NoUserInstance) { Stop-UserInstance }

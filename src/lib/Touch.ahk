@@ -196,11 +196,11 @@ TouchArm(tap, now) {
 ; A fast shell can finish before the raw release is dispatched. Reconcile with the
 ; original window once. Later notifications go through the ordinary mouse engine.
 TouchReconcile(old) {
-    if !IsObject(Armed) || Armed.done || Armed.kind != "touch"
+    if !IsObject(a := Armed) || a.done || a.kind != "touch"
         return
     fg := DllCall("GetForegroundWindow", "ptr")
     if (old.before && !old.beforeIconic && IsIconic(old.before))
-        Toggled(old.before)
+        Toggled(a, old.before)
     else if (fg && fg != old.fg && fg != old.before)
         OnWinEvent(0, 3, fg, 0, 0, 0, 0)
 }

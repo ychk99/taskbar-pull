@@ -50,7 +50,7 @@ Main() {
     for c in [["M1", CaseMax, "plain"], ["M2", CaseMax, "pm2"], ["M3", CaseMax, "keep"], ["M4", CaseMinMax, "keep"]
             , ["N1", CaseNormal, false], ["N2", CaseNormal, true], ["O1", CaseOverhang, ""]
             , ["P1", CasePrompt, "foreground"], ["P2", CasePrompt, "restored"], ["P3", CasePromptOld, ""], ["P4", CasePromptUnused, ""]
-            , ["P5", CasePromptNew, ""], ["A1", CasePicked, ""], ["A2", CaseNotPicked, ""], ["A3", CasePickedBar, ""], ["A4", CaseClosed, ""]
+            , ["P5", CasePromptNew, ""], ["A1", CasePicked, ""], ["A2", CaseNotPicked, ""], ["A3", CasePickedBar, ""], ["A4", CaseClosed, ""], ["A5", CaseEarly, ""]
             , ["R1", CaseMapping, ""], ["R2", CaseRoundTrips, ""], ["R3", CaseTooTall, ""]
             , ["R4", CaseResized, ""], ["R5", CaseWorkArea, ""], ["R6", CaseMaxTrips, ""], ["R7", CaseMinTrips, ""]
             , ["R8", CaseBeyondEdge, ""], ["R9", CaseSnapped, ""], ["R10", CaseEdges, ""]] {
@@ -278,6 +278,28 @@ CaseClosed(c, *) {
     Result(c, k && st.mon = Tgt.h, Format("the next window after the x: {} | picked after that: {} | engine: {}"
         , k ? "not moved" : "WRONG, moved", st.desc, Tail(LastLog("move"))))
     Close(b)
+}
+
+; A5: on a busy PC a quick click can be over before the engine has written the request down. The window event that
+; completes the request (a minimized window is restored) or ends it (Alt+Tab) then arrives in the middle of that,
+; here when the name of the target screen is read for the log. The window is moved once, or the request is over.
+CaseEarly(c, *) {
+    a := StartWin(c, "plain", "noactivate,bottom"), note := "", bad := 0
+    for row in [["a window is restored", 0x17, true], ["Alt+Tab", 0x14, false]] {
+        PlaceNormal(a, Src)
+        ev := row[2], sent := 0, m := Tgt.Clone()
+        m.DefineProp("hwid", {get: (*) => (sent++ ? 0 : OnWinEvent(0, ev, a, 0, 0, 0, 0), Tgt.hwid)})
+        err := ""
+        try %"Arm"%("plain", Tgt.work.l + 9, Tgt.work.t + 9, m, "Shell_SecondaryTrayWnd", {fg: 0, front: "", before: 0, beforeMon: 0, beforeIconic: false, wins: []})
+        catch as e
+            err := ", error: " e.Message " (line " e.Line ")"
+        Sleep(300)
+        moved := MonOfWin(a) = Tgt.h, ok := sent && err = "" && !IsObject(Armed) && moved = row[3]
+        note .= " | " row[1] ": " (ok ? "" : "WRONG, ") (moved ? "moved" : "not moved") (IsObject(Armed) ? ", request still open" : "") err, bad += !ok
+        Disarm()
+    }
+    Result(c, !bad, LTrim(note, " |") " | engine: " Tail(LastLog("move")))
+    Close(a)
 }
 
 ; ---------------------------------------------------------------- round trips between screens of different shapes

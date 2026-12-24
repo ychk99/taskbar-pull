@@ -133,12 +133,12 @@ ClickAt(x, y, root, alt) {
         Arm(zone = "flyout" ? "Alt+flyout" : "Alt", x, y, mon, cls)
     } else if (!alt && S.PlainClick && PlainMatch(mon)) {
         Arm(zone = "flyout" ? "plain+flyout" : "plain", x, y, mon, cls)
-    } else if IsObject(Armed) {
-        Armed.until := A_TickCount + S.ArmMs
+    } else if IsObject(a := Armed) {
+        a.until := A_TickCount + S.ArmMs
         if (zone = "flyout")
-            Armed.flyout := true
+            a.flyout := true
         Log("flyout", Format("plain click at ({},{}) on [{}] while armed: request kept", x, y, cls))
-        PickStart(Armed, x, y, cls, ClickOrigin(cls))
+        PickStart(a, x, y, cls, ClickOrigin(cls))
     } else
         Log("plain", Format("plain click at ({},{}) on [{}] on screen {}: normal Windows behaviour, nothing done"
             , x, y, cls, mon ? mon.name : "?"))
@@ -172,31 +172,36 @@ Arm(kind, x, y, mon, cls, origin := 0) {
     global Armed
     old := origin ? origin : ClickOrigin(cls)
     before := old.before, fg := old.fg
-    Armed := {kind: kind, x: x, y: y, mon: mon, t0: A_TickCount, until: A_TickCount + S.ArmMs, before: before
+    a := {kind: kind, x: x, y: y, mon: mon, t0: A_TickCount, until: A_TickCount + S.ArmMs, before: before
         , beforeMon: old.beforeMon, beforeIconic: old.beforeIconic, done: false, pending: 0
-        , prompt: 0, promptInput: 0, promptGone: 0, prompts0: PromptWindows()
-        , fg: fg, flyout: ClickZone(fg, WinCls(fg)) = "flyout", fgWatch: true, pick: 0, wins: []}
+        , prompt: 0, promptInput: 0, promptGone: 0, prompts0: Map()
+        , fg: fg, flyout: IsThumbs(cls) || ClickZone(fg, WinCls(fg)) = "flyout", fgWatch: true, pick: 0, wins: old.wins}
+    ; On a busy PC a quick click can be over before this function is: a window event can then complete the
+    ; request at any line from here on, which sets Armed back to 0. So the functions below work with a, not with Armed.
+    Armed := a
+    a.prompts0 := PromptWindows()
     Log("trigger", Format("{} at ({},{}) on [{}] -> target screen {} | active window: {}"
-        , origin ? "touch tap" : kind " click", x, y, cls, MonDesc(mon), before ? WinDesc(before) " on " MonName(Armed.beforeMon) : "none"))
+        , origin ? "touch tap" : kind " click", x, y, cls, MonDesc(mon), before ? WinDesc(before) " on " MonName(a.beforeMon) : "none"))
+    if (Armed != a)
+        return
     SetTimer(ArmTick, 100)
-    PickStart(Armed, x, y, cls, old)
+    PickStart(a, x, y, cls, old)
 }
 
 ArmTick() {
-    global Armed
-    if !IsObject(Armed) {
+    if !IsObject(a := Armed) {
         SetTimer(ArmTick, 0)
         return
     }
-    if Armed.done
+    if a.done
         return
-    if Armed.fgWatch
-        WatchFg(Armed)
-    if Armed.prompt
-        PromptTick(Armed)
-    if (A_TickCount > Armed.until)
-        Disarm(Armed.prompt ? "the other app's prompt was not used for " Round(PromptMs / 1000) " s"
-            : Armed.promptGone ? "no window came forward within " Round(PromptGoneMs / 1000) " s after the other app's prompt closed"
+    if a.fgWatch
+        WatchFg(a)
+    if a.prompt
+        PromptTick(a)
+    if (Armed = a && A_TickCount > a.until)
+        Disarm(a.prompt ? "the other app's prompt was not used for " Round(PromptMs / 1000) " s"
+            : a.promptGone ? "no window came forward within " Round(PromptGoneMs / 1000) " s after the other app's prompt closed"
             : "no window came forward within " Round(S.ArmMs / 1000, 1) " s")
 }
 
@@ -255,7 +260,7 @@ PickTick(now := 0) {
         a.pick := 0
     else if (p.back && t - p.back >= (p.thumbs ? 0 : PickHoldMs)) {
         a.pick := 0
-        if !ClosedOne(a) {
+        if (!ClosedOne(a) && !a.done) {
             a.done := true
             Pull(a, a.before, "active window (" (p.thumbs ? "thumbnail" : "button") ")")
         }
@@ -286,12 +291,13 @@ ClosedOne(a) {
 ; A click in another app's prompt (an unlock prompt, for example) that came forward after the request
 ; started (it came to the foreground, or it was not there yet when the taskbar was clicked) keeps the request.
 KeepForPrompt(root, x, y, cls) {
-    global Armed
-    p := Armed.prompt
-    if !(root && (root = p || (IsUnlockPrompt(root) && ((p && PidOf(root) = PidOf(p)) || !Armed.prompts0.Has(root)))))
+    if !IsObject(a := Armed)
         return false
-    Armed.prompt := root, Armed.promptInput := LastInputTick(), Armed.promptGone := 0
-    Armed.until := Max(Armed.until, A_TickCount + PromptMs)
+    p := a.prompt
+    if !(root && (root = p || (IsUnlockPrompt(root) && ((p && PidOf(root) = PidOf(p)) || !a.prompts0.Has(root)))))
+        return false
+    a.prompt := root, a.promptInput := LastInputTick(), a.promptGone := 0
+    a.until := Max(a.until, A_TickCount + PromptMs)
     Log("armed", Format("click at ({},{}) in another app's prompt [{}] that came forward after the request started: request kept", x, y, cls))
     return true
 }
@@ -449,7 +455,7 @@ CheckMenuMode(n, skipped) {
 
 ; ---------------------------------------------------------------- window events
 OnWinEvent(hHook, event, hwnd, idObject, idChild, thread, time) {
-    global Armed, LastFg, FgSeen
+    global LastFg, FgSeen
     if (idObject != 0)
         return
     PM()
@@ -458,7 +464,7 @@ OnWinEvent(hHook, event, hwnd, idObject, idChild, thread, time) {
         real := IsRealWin(hwnd)
         if real
             LastFg := hwnd
-        if (!IsObject(Armed) || Armed.done)
+        if (!IsObject(a := Armed) || a.done)
             return
         if IsSwitcher(hwnd) {
             Disarm("Alt+Tab, Task View or Snap Assist opened")
@@ -466,43 +472,41 @@ OnWinEvent(hHook, event, hwnd, idObject, idChild, thread, time) {
         }
         if !real {
             if IsUnlockPrompt(hwnd) {
-                if (hwnd != Armed.prompt)
+                if (hwnd != a.prompt)
                     Log("armed", Format("another app's prompt came forward: {} | request kept while it is in use ({} s after the last click or key in it)"
                         , WinDesc(hwnd), Round(PromptMs / 1000)))
-                Armed.prompt := hwnd, Armed.promptInput := LastInputTick(), Armed.promptGone := 0
-                Armed.until := Max(Armed.until, A_TickCount + PromptMs)
+                a.prompt := hwnd, a.promptInput := LastInputTick(), a.promptGone := 0
+                a.until := Max(a.until, A_TickCount + PromptMs)
                 return
             }
             if (ClickZone(hwnd, WinCls(hwnd)) = "flyout")
-                Armed.flyout := true
+                a.flyout := true
             Log("armed", Format("foreground went to shell UI [{}] `"{}`"", WinCls(hwnd), WinTitle(hwnd)))
             return
         }
-        if (hwnd = Armed.before)
+        if (hwnd = a.before)
             return
-        Armed.pending := hwnd
+        a.pending := hwnd
         SetTimer(DecideFg, -120)
     } else if (event = 0x14) {
-        if (IsObject(Armed) && !Armed.done)
+        if (IsObject(a := Armed) && !a.done)
             Disarm("Alt+Tab switcher started")
     } else if (event = 0x16) {
-        if (IsObject(Armed) && !Armed.done && hwnd = Armed.before && !Armed.beforeIconic)
-            Toggled(hwnd)
+        if (IsObject(a := Armed) && !a.done && hwnd = a.before && !a.beforeIconic)
+            Toggled(a, hwnd)
     } else if (event = 0x17) {
-        if (IsObject(Armed) && !Armed.done && IsRealWin(hwnd)) {
-            a := Armed, a.done := true
+        if (IsObject(a := Armed) && !a.done && IsRealWin(hwnd)) {
+            a.done := true
             Pull(a, hwnd, "restored from minimized")
         }
     }
 }
 
 DecideFg() {
-    global Armed
-    if (!IsObject(Armed) || Armed.done || !Armed.pending)
+    if (!IsObject(a := Armed) || a.done || !a.pending)
         return
-    a := Armed
     if (a.before && !a.beforeIconic && IsIconic(a.before)) {
-        Toggled(a.before)
+        Toggled(a, a.before)
         return
     }
     if ClosedOne(a) {
@@ -513,9 +517,8 @@ DecideFg() {
     Pull(a, a.pending, "brought forward")
 }
 
-Toggled(w) {
-    global Armed
-    a := Armed, a.done := true
+Toggled(a, w) {
+    a.done := true
     Disarm()
     if (a.beforeMon = a.mon.h) {
         Log("decide", "click minimized the active window, which was on the target screen: left minimized | " WinDesc(w))
