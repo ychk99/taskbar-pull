@@ -115,6 +115,34 @@ public static class TP {
   public static void Key(ushort vk, bool up) { var i = new INPUT[1]; i[0].type = 1; i[0].ki.vk = vk; i[0].ki.flags = up ? 2 : 0; Send(i); }
   public static void Click(int x, int y) { SetCursorPos(x, y); System.Threading.Thread.Sleep(40); var i = new INPUT[2]; i[0].type = 0; i[0].mi.dwFlags = 2; i[1].type = 0; i[1].mi.dwFlags = 4; Send(i); }
   public static void Move(int dx, int dy) { var i = new INPUT[1]; i[0].type = 0; i[0].mi.dx = dx; i[0].mi.dy = dy; i[0].mi.dwFlags = 1; Send(i); }
+  // ---- one finger on a virtual touchscreen, like the one a streaming app creates for a tablet's touches (Windows 10 1809 and later)
+  [DllImport("user32.dll", SetLastError = true)] static extern IntPtr CreateSyntheticPointerDevice(int type, uint max, int feedback);
+  [DllImport("user32.dll", SetLastError = true)] static extern bool InjectSyntheticPointerInput(IntPtr dev, byte[] info, uint n);
+  [DllImport("user32.dll")] static extern int GetSystemMetrics(int n);
+  static IntPtr TouchDev = IntPtr.Zero; public static int TouchError;
+  // Windows removes it when this process ends
+  public static bool Touchscreen() {
+    if (TouchDev == IntPtr.Zero) { TouchDev = CreateSyntheticPointerDevice(2, 1, 3); if (TouchDev == IntPtr.Zero) TouchError = Marshal.GetLastWin32Error(); }
+    return TouchDev != IntPtr.Zero;
+  }
+  static bool Contact(int x, int y, int flags) {
+    x -= GetSystemMetrics(76); y -= GetSystemMetrics(77);   // places on it count from the top left corner of all screens together
+    var b = new byte[152];   // POINTER_TYPE_INFO: type, then POINTER_TOUCH_INFO at 8: type, flags, place, mask, contact area, orientation, pressure
+    int[] v = { 0, 2, 8, 2, 20, flags, 40, x, 44, y, 108, 7, 112, x - 4, 116, y - 4, 120, x + 4, 124, y + 4, 144, 90, 148, 512 };
+    for (int i = 0; i < v.Length; i += 2) BitConverter.GetBytes(v[i + 1]).CopyTo(b, v[i]);
+    bool ok = InjectSyntheticPointerInput(TouchDev, b, 1); if (!ok) TouchError = Marshal.GetLastWin32Error();
+    LastSend = GetTickCount(); return ok;
+  }
+  // a tap that takes ms milliseconds on a busy PC too, as a finger does; TapMs is what it took
+  public static int TapMs;
+  public static bool Tap(int x, int y, int ms) {
+    if (!Touchscreen()) return false;
+    var me = System.Threading.Thread.CurrentThread; var was = me.Priority; me.Priority = System.Threading.ThreadPriority.Highest;
+    uint t0 = GetTickCount(); bool ok = Contact(x, y, 0x10006);                                                                // down, in range, in contact
+    for (int t = 0; ok && t < ms; t += 10) { System.Threading.Thread.Sleep(10); ok = Contact(x, y, 0x20006); }                  // still there
+    System.Threading.Thread.Sleep(10); ok &= Contact(x, y, 0x40000);                                                            // up
+    TapMs = (int)(GetTickCount() - t0); me.Priority = was; return ok;
+  }
   public static uint IdleMs() { var i = new LASTINPUTINFO(); i.cb = Marshal.SizeOf(i); GetLastInputInfo(ref i); return GetTickCount() - i.dwTime; }
   public static uint LastInputTick() { var i = new LASTINPUTINFO(); i.cb = Marshal.SizeOf(i); GetLastInputInfo(ref i); return i.dwTime; }
   public static int[] Cursor() { POINT p; GetCursorPos(out p); return new int[] { p.x, p.y }; }
@@ -259,6 +287,9 @@ function Send-Point([int]$x, [int]$y) {
     foreach ($i in 1..6) { [TP]::Move(1, 0); Start-Sleep -Milliseconds 30 }
     [void][TP]::SetCursorPos($x, $y); [TP]::Move(1, 0); [TP]::Move(-1, 0)
 }
+
+# a tap with one finger on the virtual touchscreen
+function Send-Tap([int]$x, [int]$y, [int]$Ms = 60) { if (-not [TP]::Tap($x, $y, $Ms)) { throw "Windows did not take the tap (error $([TP]::TouchError))" } }
 
 # clicks the desktop where no window covers it: the desktop is in front then, and a request still open in the app
 # under test ends. False when windows cover the desktop on every screen

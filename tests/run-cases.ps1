@@ -6,7 +6,7 @@
 #>
 param(
     [Parameter(Mandatory)] [string]$AppDir,
-    [string[]]$Cases = @('1', '2', '3', '4a', '4b', '4c', '4d', '5', '5a', '5b', '5c', '5d', '5e', '6', '7', '8', 'P', 'P2', 'G1', 'G2', 'T'),
+    [string[]]$Cases = @('1', '2', '3', '4a', '4b', '4c', '4d', '5', '5a', '5b', '5c', '5d', '5e', '6', '7', '8', 'P', 'P2', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'G1', 'G2', 'T'),
     [string]$Out,
     [int]$WaitMin = 90,
     [switch]$NoUserInstance
@@ -43,6 +43,11 @@ function Result($case, [bool]$pass, [string]$detail) { $results[$case] = "$(if (
 function LogSince([datetime]$t) { $k = $t.AddSeconds(-1).ToString('yyyy-MM-dd HH:mm:ss'); Get-AppLog $Profile | ForEach-Object { $_.TrimStart([char]0xFEFF) } | Where-Object { $_ -match '^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d' -and $_.Substring(0, 19) -ge $k } }
 function Btn($scr, $exe) { $b = Find-TaskbarButton $scr.Taskbar $exe; if (-not $b) { throw "no taskbar button for $exe on $($scr.Dev)" }; $b }
 function Settle([int]$ms = 900) { Start-Sleep -Milliseconds $ms }
+# waits for a window to be on a screen, for up to 5 s: on a busy PC the first tap after the app's start takes a while
+function Wait-On($h, $scr) {
+    for ($i = 0; $i -lt 50; $i++) { $st = Get-WinState $h; if ($st.State -ne 'minimized' -and $st.Screen -eq $scr.Dev) { break }; Settle 100 }
+    Settle 400; Get-WinState $h
+}
 # thumbnail number $i of $n above button $b on the other screen's taskbar
 function Thumb([string]$title, $b, [int]$i, [int]$n) { $th = Find-Thumbnail $title; if ($th) { $th } else { Get-ThumbPoint $b $other $i $n } }
 # points at the button of an app that has one window until its thumbnail opens, then at the thumbnail; returns it
@@ -62,7 +67,7 @@ function Restart-App([hashtable]$General = @{}, [hashtable]$Guard = @{}) {
 }
 
 if (-not $NoUserInstance) { Stop-UserInstance }
-$wins = @{}
+$wins = @{}; $finger = $false
 try {
     Restart-App
     $wins.A = Start-TestWindow 'TPTestA' 'Taskbar Pull test A'
@@ -78,6 +83,8 @@ try {
         if (($GameExes -contains $fgNow.Exe) -or ($fgNow.Full -and $fgNow.Exe -notlike 'TPTest*' -and $fgNow.Exe -ne 'explorer.exe')) { HLog "ABORT: $($fgNow.Exe) full-screen/game in front"; break }
         # each case starts with no request open from the one before it
         if (-not (Click-Desktop) -and $c -ne $Cases[0]) { Start-Sleep 9 }
+        # taps with a finger do something with plain click on
+        if (($c -like 'F*') -ne $finger) { $finger = !$finger; if ($finger) { Restart-App @{ PlainClick = 1; PlainScreens = '*' } } else { Restart-App } }
         $t = Get-Date
         try {
             switch ($c) {
@@ -201,6 +208,24 @@ try {
                     $st2 = Get-WinState $wins.A
                     Result $c ($st1.Screen -eq $prim.Dev -and $st2.Screen -eq $prim.Dev) "PlainScreens=$name; click on other taskbar -> A on $($st1.Screen) (not pulled); A on other screen + click on primary taskbar -> A on $($st2.Screen) (pulled)"
                     Restart-App
+                }
+                { $_ -in 'F1', 'F2', 'F3', 'F4' } {  # a tap on a button of another screen's taskbar: minimized window (F1), active window (F2), background window, back to the primary screen (F3), the window used last with the desktop in front (F4)
+                    $from, $to = if ($c -eq 'F3') { $other, $prim } else { $prim, $other }
+                    Set-TestWindow $wins.A $from $(if ($c -eq 'F1') { 'min' } else { 'normal' })
+                    if ($c -ne 'F1') { [void][TP]::Front($(if ($c -eq 'F3') { $wins.M } else { $wins.A })) }
+                    if ($c -eq 'F4') { Settle 400; [void](Click-Desktop) }; Settle 600
+                    $front = [TP]::Cls([TP]::GetForegroundWindow()); $p = [TP]::Cursor() -join ','
+                    $b = Btn $to 'TPTestA'; Send-Tap $b.X $b.Y; $ms = [TP]::TapMs
+                    $st = Wait-On $wins.A $to
+                    Result $c ($st.State -eq 'normal' -and $st.Screen -eq $to.Dev) "[$front] in front before; A: $($st.State) on $($st.Screen) [$($st.Rect)] fg=$($st.Foreground); tap of $ms ms; mouse at $p, then $([TP]::Cursor() -join ',')"
+                }
+                { $_ -in 'F5', 'F6' } {  # a tap on a combined button opens the thumbnails, a tap on one of them: B2 in the background (F5), B1, the active window (F6)
+                    $k, $i = if ($c -eq 'F5') { 'B2', 1 } else { 'B1', 0 }
+                    Set-TestWindow $wins.B1 $prim; Set-TestWindow $wins.B2 $prim; [void][TP]::Front($(if ($c -eq 'F5') { $wins.M } else { $wins.B1 })); Settle 600
+                    $b = Btn $other 'TPTestB'; Send-Tap $b.X $b.Y; $ms = [TP]::TapMs; Settle 1200
+                    $th = Thumb "Taskbar Pull test $k" $b $i 2; Send-Tap $th.X $th.Y
+                    $st = Wait-On $wins[$k] $other
+                    Result $c ($st.Screen -eq $other.Dev -and $st.State -ne 'minimized') "$k`: $($st.State) on $($st.Screen) fg=$($st.Foreground); taps of $ms and $([TP]::TapMs) ms (thumbnail at $($th.X),$($th.Y))"
                 }
                 'G1' {  # full-screen test window in front, Alt+click another window's button
                     $kl = Join-Path $TestDir 'F-keys.txt'; Remove-Item $kl -ErrorAction SilentlyContinue

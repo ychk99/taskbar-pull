@@ -21,7 +21,8 @@ powershell -File tests\run-ui.ps1      -AppDir dist\stage\TaskbarPull -Steps Fir
   uses the virtual touchscreen descriptor to test in-memory single and multiple contacts.
   On a locked desktop it checks that the lock screen cannot trigger a pull, then tests the
   app button bounds and target display separately. It reports the unavailable gesture tests.
-- **Real desktop** (`run-cases.ps1`, `run-ui.ps1`): the click cases send real input (SendInput) and the
+- **Real desktop** (`run-cases.ps1`, `run-ui.ps1`): the click cases send real input (SendInput, and taps on a
+  virtual touchscreen) and the
   settings cases open the app's windows on screen, so both only run while nobody uses the PC:
   `tests\harness.ps1` waits until the PC has been idle for 2 minutes, is unlocked with no screen saver
   running, and has no game or full-screen app in front, and aborts a burst as soon as real input
@@ -53,6 +54,8 @@ powershell -File tests\run-ui.ps1      -AppDir dist\stage\TaskbarPull -Steps Fir
 | 8 | Window with a classic menu bar: moved, not left in menu mode |
 | P | Plain click on all screens |
 | P2 | Plain click only on one chosen screen (by name) |
+| F1 to F4 | Plain click on, a tap with a finger on a button of another screen's taskbar: a minimized window (F1), the active window (F2), a background window, back to the main screen (F3), the window used last while the desktop is in front (F4). Each is moved to the screen of the tap |
+| F5, F6 | A tap on a combined button opens the thumbnails, a tap on one of them: a background window (F5) and the active window (F6) are moved |
 | G1 | Full-screen test window in front, Alt+click another button: the full-screen window receives no key |
 | G2 | Alt+click the full-screen window's own button: it receives no mask key and no Esc |
 | T | Tray menu: Enabled off, Alt+click does nothing; on again, it works |
@@ -61,11 +64,16 @@ Each case starts with a click on the desktop where no window covers it, which en
 before it may have left open (it waits 9 seconds instead when windows cover the desktop on every screen).
 The clicks are as quick as a tap on a touchpad: the button is released right after it was pressed.
 
+The taps go to a virtual touchscreen that the harness adds while it runs (CreateSyntheticPointerDevice), the
+kind that a streaming app uses for the touches of a tablet. F1 is the first tap after the app starts, on a
+touchscreen it has not seen yet. On Windows 10 a tap also moves the mouse pointer and makes a mouse click,
+which the app must not take for a second request.
+
 Windows 10 closes the thumbnails that opened by pointing at a button as soon as Alt is pressed, with or without
 Taskbar Pull, so there 5b, 5c and 5d click without Alt, with plain click on.
 
-.NET's UI Automation does not see the thumbnails of Windows 11, so the cases with thumbnails (5 to 5e) click
-them by their layout (172 px wide items centred on the button, 104 px above it, at 100 % scaling). Windows
+.NET's UI Automation does not see the thumbnails of Windows 11, so the cases with thumbnails (5 to 5e, F5, F6)
+click them by their layout (172 px wide items centred on the button, 104 px above it, at 100 % scaling). Windows
 does not always report the window that a thumbnail click brings forward (no foreground event, seen
 on Windows 11 25H2 in December 2026), so once the thumbnails were in front the engine also checks
 the foreground itself while a request is open; the log then shows "came forward from the taskbar
@@ -160,10 +168,16 @@ and Windows Server 2022, whose taskbar is the one of Windows 10.
   3840x2160 at 200 % to the left of a main screen of 1920x1080 at 150 %.
 - Windows snapped with Win+arrow keys, maximized, minimized or dragged with the mouse before or after they
   went to the other screen: 27 of 27 checks on each of these pairs.
-- Click cases: 21 of 21 pass on Windows Server 2025 with 1920x1080 at 100 % and 3840x2160 at 200 %, with the
-  two screens of PC 2, and on a machine kept busy by eight endless loops; 21 of 21 on Windows Server
-  2022 with 1920x1080 at 100 % and 2560x1440 at 150 %.
-- 1.1.1 on the first of these pairs: 4c, 4d, 5a, 5b and 5d fail, 4a, 5 and 5c pass.
+- Click cases, the taps (F1 to F6) included: 27 of 27 pass on Windows Server 2025 with 1920x1080 at 100 % and
+  3840x2160 at 200 %, with the two screens of PC 2, and on a machine kept busy by eight endless loops; 27 of 27
+  on Windows Server 2022 with 1920x1080 at 100 % and 2560x1440 at 150 %, and there F1 to F6 also on a machine
+  kept busy.
+- Touch cases, with a virtual touchscreen present: 25 of 25 on both taskbars with the two screens of PC 2.
+- 1.1.1 on the first of these pairs: 4c, 4d, 5a, 5b and 5d fail, 4a, 5 and 5c pass. Of the taps, F4 and F6 fail
+  with the two screens of PC 2, and F1, F4 and F6 on Windows Server 2022.
+- F1 failed on Windows Server 2022 because the first lookup of an app button took longer than the 0.1 s in which the
+  mouse click that Windows makes of a tap was recognized. That time now starts after the lookup; the touch
+  case for it ("promoted mouse during a slow lookup of the button ignored") fails without the correction.
 - A5 fails with the engine as it was before that correction, on all five pairs. The fault was seen once in a click
   case, on a machine that noticed the click 3 s late.
 - What a click does there: the window picked from the thumbnails or with its button is in front 3 to 12 ms after

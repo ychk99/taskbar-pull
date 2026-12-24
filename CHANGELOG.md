@@ -21,6 +21,8 @@ All notable changes to Taskbar Pull. Versions follow [Semantic Versioning](https
 - Closing a window with the X on its thumbnail does not move the window that comes to the front after it.
 - Windows 10: a quick Alt+click on the button of an app with several windows (a tap on a touchpad, for
   example) opens its thumbnails. Before, they closed again at once.
+- Windows 10: when you connect from a tablet or a phone, the first tap on a taskbar button after Taskbar Pull
+  starts brings the window to that screen. Before, the window came to the front on its old screen.
 
 ## 1.1.1 - 2026-12-17
 
