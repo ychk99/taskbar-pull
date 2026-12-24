@@ -1,4 +1,4 @@
-; temporary: snapped windows moved by the engine, with the Win+arrow keys and the mouse
+; temporary: what SetWindowPos makes of a rectangle across two screens with different scaling
 #Requires AutoHotkey v2.0
 #SingleInstance Off
 #NoTrayIcon
@@ -10,27 +10,18 @@
 global Res := A_Args[1], Dir := A_Args[2], N := 0
 EnvSet("LOCALAPPDATA", Dir "\profile-" A_Now "\Local")
 EngineInit(), S := SettingsDefaults(), PM()
-SendMode("Event"), SetKeyDelay(30, 30), CoordMode("Mouse", "Screen")
 P(m) => FileAppend(m "`n", Res, "UTF-8")
-D(r) => Format("{}x{} at {},{}", r.r - r.l, r.b - r.t, r.l, r.t)
-St(h, t) => (Sleep(700), P(Format("  {}: {} | frame {} | on {} | arranged {} | {} | restore {}", t, D(WinRect(h)), D(FrameRect(h)), MonInfo(MonOfWin(h)).gdi
-    , DllCall("IsWindowArranged", "ptr", h), IsZoomed(h) ? "maximized" : IsIconic(h) ? "minimized" : "normal", D(GetWP(h).n))))
-New(kind := "pm2") {
+D(r) => Format("{},{},{},{} ({}x{})", r.l, r.t, r.r, r.b, r.r - r.l, r.b - r.t)
+St(h, t) => P(Format("  {}: window {} | frame {} | on {}", t, D(WinRect(h)), D(FrameRect(h)), MonInfo(MonOfWin(h)).gdi))
+New(kind, r) {
     global N += 1
-    title := "snap test " N
+    title := "cross test " N
     Run(Format('"{}\TPTestW.exe" "{}\tpwin.ahk" "{}" {} "" {}', Dir, Dir, title, kind, "bottom"), , , &pid)
     h := WinWait(title " ahk_pid " pid, , 5)
-    m := Big, w := m.work.r - m.work.l, g := m.work.b - m.work.t
-    loop 3
-        DllCall("SetWindowPos", "ptr", h, "ptr", 0, "int", m.work.l + Round(0.3 * w), "int", m.work.t + Round(0.2 * g), "int", Round(0.3 * w), "int", Round(0.4 * g), "uint", 0x14), Sleep(100)
-    WinActivate(h), Sleep(300)
+    loop 4
+        SetPos(h, r), Sleep(120)
+    St(h, "start")
     return h
-}
-Keys(h, k) => (WinActivate(h), Sleep(200), Send(k), Sleep(700), Send("{Esc}"), Sleep(200))
-Cmd(h, c) => (PostMessage(0x112, c, 0, , h), Sleep(600))
-Drag(h) {
-    f := FrameRect(h), x := f.l + (f.r - f.l) // 2, y := f.t + 14
-    MouseMove(x, y, 0), Sleep(100), Click("Down"), Sleep(100), MouseMove(x + 30, y + 30, 5), Sleep(60), MouseMove(x + 60, y + 60, 5), Sleep(150), Click("Up"), Sleep(300)
 }
 global Big := 0, Small := 0
 for m in ScreenList()
@@ -39,15 +30,30 @@ for m in ScreenList()
     else
         Small := m
 P("screens: " ScreensDesc())
-Go(h, m) => MoveWin(h, {mon: m}, "snap test", false)
-for kind in ["pm2", "plain"] {
-    P("--- " kind ": Win+Left, moved, maximized and restored, moved back")
-    h := New(kind), Keys(h, "#{Left}"), St(h, "snapped"), Go(h, Small), St(h, "moved"), Cmd(h, 0xF030), Cmd(h, 0xF120), St(h, "max+restore"), Go(h, Big), St(h, "moved back"), WinClose(h)
-    P("--- " kind ": Win+Right, Win+Up (a quarter), moved, dragged by its title bar")
-    h := New(kind), Keys(h, "#{Right}"), Keys(h, "#{Up}"), St(h, "snapped"), Go(h, Small), St(h, "moved"), WinActivate(h), Sleep(200), Drag(h), St(h, "dragged"), WinClose(h)
-    P("--- " kind ": Win+Left, minimized, moved, maximized and restored")
-    h := New(kind), Keys(h, "#{Left}"), Cmd(h, 0xF020), St(h, "minimized"), Go(h, Small), St(h, "moved"), Cmd(h, 0xF030), Cmd(h, 0xF120), St(h, "max+restore"), WinClose(h)
-    P("--- " kind ": moved to the small screen, Win+Left there, moved to the big one, then Win+Right")
-    h := New(kind), Go(h, Small), Keys(h, "#{Left}"), St(h, "snapped"), Go(h, Big), St(h, "moved"), Keys(h, "#{Right}"), St(h, "Win+Right"), WinClose(h)
+w := Big.work, k := Big.scale / 100, bw := Round(7 * k)
+half := {l: w.l - bw, t: w.t, r: w.l + (w.r - w.l) // 2 + bw, b: w.b + bw}
+corner := {l: w.l - bw, t: w.t + 1000, r: w.l + 1500 + bw, b: w.b + bw}
+inside := {l: w.l, t: w.t, r: w.l + 1200, b: w.t + 900}
+low := {l: w.l + 400, t: w.t + 1000, r: w.l + 1900, b: w.b + bw}
+s0 := {l: Small.work.l + 200, t: Small.work.t + 150, r: Small.work.l + 900, b: Small.work.t + 650}
+for kind in ["plain", "pm2"] {
+    for nm, R in Map("half", half, "corner", corner, "low", low) {
+        P("--- " kind " from the small screen to " nm " " D(R))
+        h := New(kind, s0)
+        loop 5
+            SetPos(h, R), St(h, "SetPos " A_Index), Sleep(40), St(h, "40 ms later")
+        WinClose(h)
+        P("--- " kind " first inside the big screen, then " nm " " D(R))
+        h := New(kind, s0)
+        SetPos(h, inside), St(h, "inside"), Sleep(40), St(h, "40 ms later")
+        loop 3
+            SetPos(h, R), St(h, "SetPos " A_Index), Sleep(40), St(h, "40 ms later")
+        WinClose(h)
+        P("--- " kind " placement to " nm " " D(R))
+        h := New(kind, s0)
+        loop 3
+            SetWP(h, 0, 4, R), St(h, "SetWP " A_Index), Sleep(40), St(h, "40 ms later")
+        WinClose(h)
+    }
 }
 P("done"), ExitApp(0)

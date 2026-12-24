@@ -11,9 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: 'same size, 100 %', set: "'1024x768@100','1024x768@100'" }
           - { name: '1920x1080 100 %, 3840x2160 200 %', set: "'1920x1080@100','3840x2160@200'" }
-          - { name: '1920x1080 125 %, 3200x2136 250 %', set: "'1920x1080@125','3200x2136@250'" }
     name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@v4
@@ -50,15 +48,6 @@ jobs:
           Pop-Location
           powershell -NoProfile -ExecutionPolicy Bypass -File ci\disp.ps1 -Modes
           powershell -NoProfile -ExecutionPolicy Bypass -Command "& .\ci\disp.ps1 -Set ${{ matrix.set }}"
-      - name: Engine cases
-        shell: powershell
-        run: |
-          $t = "$env:RUNNER_TEMP\t"
-          "--- before the corrections"
-          powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-engine.ps1 -AppDir "$t\old" -Cases 'R8,R9' -Out "$t\old.txt"
-          "--- corrected engine, all cases"
-          powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-engine.ps1 -AppDir "$t\new" -Out "$t\new.txt"
-          exit 0
       - name: Win+arrow keys and the mouse
         shell: powershell
         run: |
