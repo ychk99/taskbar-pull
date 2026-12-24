@@ -508,12 +508,12 @@ MoveWin(h, a, why, activate) {
             errs .= SetWP(h, 0, iconic ? 9 : 4, nr)
         } else
             errs .= SetPos(h, nr)
-        errs .= Settle(h, nr, area, nr.HasProp("frame") ? nr.frame : 0)
+        errs .= Settle(h, nr, area, nr.HasProp("frame") ? nr.frame : 0, nr.HasProp("over") ? Slack(tgt) : 0)
     }
     if activate
         DllCall("SetForegroundWindow", "ptr", h)
     fr := FrameRect(h), onTgt := MonOfWin(h) = tgt.h && !IsIconic(h)
-    full := onTgt && Inside(fr, maxed ? tgt.rect : area)
+    full := onTgt && Inside(fr, Grow(maxed ? tgt.rect : area, Slack(tgt)))
     ; a maximized window may overhang its screen by up to its border (8 px at 100 %): it is moved all the same
     maxOk := onTgt && maxed && IsZoomed(h) && Inside(fr, Grow(tgt.rect, Round(8 * tgt.scale / 100)))
     if (full || maxOk)
@@ -555,8 +555,8 @@ RestoreMon(h) => RectMon(GetWP(h).n)
 NormalRect(h) => (IsIconic(h) || IsZoomed(h)) ? GetWP(h).n : WinRect(h)
 
 ; apply the final rectangle after the window crossed to the new DPI, then correct it by the visible frame:
-; a snapped window gets the frame want, and every window is whole inside the area
-Settle(h, r, area, want := 0) {
+; a snapped window gets the frame want, and every window is whole inside the area (give or take tol pixels)
+Settle(h, r, area, want := 0, tol := 0) {
     errs := ""
     if (c := OwnSpace(h))               ; its own coordinates can be coarser: the nearest rectangle it can have
         m := RectMon(r), r := InSpace(InSpace(r, c, m), c, m, true)
@@ -571,7 +571,7 @@ Settle(h, r, area, want := 0) {
         errs .= SetPos(h, Framed(w, f, want))
         n := WinRect(h), f := Framed(f, w, n), w := n     ; an app can refuse a size: read what it took
     }
-    n := Fitted(w, f, area)
+    n := Fitted(w, f, area, tol)
     if !RectEq(n, w)
         errs .= SetPos(h, n)
     return errs
@@ -579,9 +579,11 @@ Settle(h, r, area, want := 0) {
 
 ; a window has invisible borders around its visible frame. Framed: the rectangle r, whose visible frame
 ; is f, for the visible frame want. Fitted: the rectangle r moved, and made smaller if it has to be, so
-; that its visible frame f is inside the area
+; that its visible frame f is inside the area; one that is no more than tol pixels beyond it is left alone
 Framed(r, f, want) => {l: want.l + r.l - f.l, t: want.t + r.t - f.t, r: want.r + r.r - f.r, b: want.b + r.b - f.b}
-Fitted(r, f, area) {
+Fitted(r, f, area, tol := 0) {
+    if Inside(f, Grow(area, tol))
+        return r
     wid := Min(f.r - f.l, area.r - area.l), hgt := Min(f.b - f.t, area.b - area.t)
     fl := Max(area.l, Min(f.l, area.r - wid)), ft := Max(area.t, Min(f.t, area.b - hgt))
     return Framed(r, f, {l: fl, t: ft, r: fl + wid, b: ft + hgt})
@@ -643,9 +645,9 @@ Remembered(h, cur, src, tgt) {
 ; on another one, comes back inside the work area.
 Remember(h, r, f, src, tgt) {
     global MovedSeq
-    v := f ? f : r, over := Inside(v, src.rect) && !Inside(v, src.work)
+    v := f ? f : r, d := Slack(src), over := Inside(v, Grow(src.rect, d)) && !Inside(v, Grow(src.work, d))
     if f
-        r := Fitted(r, f, over ? src.rect : src.work)
+        r := Fitted(r, f, over ? src.rect : src.work, d)
     gone := []
     for w, m in MovedWins
         if (w = h || !DllCall("IsWindow", "ptr", w) || PidOf(w) != m.pid)
@@ -662,6 +664,9 @@ Remember(h, r, f, src, tgt) {
     MovedWins[h] := {pid: PidOf(h), from: ScreenKey(src), rect: {l: r.l, t: r.t, r: r.r, b: r.b}, over: over
         , to: ScreenKey(tgt), placed: NormalRect(h), seq: ++MovedSeq}
 }
+
+; how far a window can be beyond an edge of screen m by rounding alone: one pixel of an app that Windows enlarges there
+Slack(m) => Ceil(m.scale / 100)
 
 ; a screen's work area and scaling: a window goes back to its old rectangle only while both are unchanged
 ScreenKey(m) => Format("{},{},{},{} {}%", m.work.l, m.work.t, m.work.r, m.work.b, m.scale)
