@@ -17,7 +17,8 @@
 
 global ResFile := A_Args[1], TestDir := A_Args[2]
 global Only := A_Args.Length >= 3 ? A_Args[3] : "", Opts := "noactivate,bottom" (A_Args.Length >= 4 && A_Args[4] = "visible" ? "" : ",cloak")
-global Src := 0, Tgt := 0, Pids := [], Passed := 0, Failed := 0, Summary := ""
+global Src := 0, Tgt := 0, Pids := [], Passed := 0, Failed := 0, Summary := "", OnButton := false
+AppButtonAt := (*) => OnButton                                   ; case A3 says whether the click was on an app button
 EnvSet("LOCALAPPDATA", TestDir "\profile-" A_Now "\Local")       ; a fresh engine log for each run
 EngineInit()
 S := SettingsDefaults()
@@ -49,7 +50,8 @@ Main() {
     for c in [["M1", CaseMax, "plain"], ["M2", CaseMax, "pm2"], ["M3", CaseMax, "keep"], ["M4", CaseMinMax, "keep"]
             , ["N1", CaseNormal, false], ["N2", CaseNormal, true], ["O1", CaseOverhang, ""]
             , ["P1", CasePrompt, "foreground"], ["P2", CasePrompt, "restored"], ["P3", CasePromptOld, ""], ["P4", CasePromptUnused, ""]
-            , ["P5", CasePromptNew, ""], ["R1", CaseMapping, ""], ["R2", CaseRoundTrips, ""], ["R3", CaseTooTall, ""]
+            , ["P5", CasePromptNew, ""], ["A1", CasePicked, ""], ["A2", CaseNotPicked, ""], ["A3", CasePickedBar, ""], ["A4", CaseClosed, ""], ["A5", CaseEarly, ""]
+            , ["R1", CaseMapping, ""], ["R2", CaseRoundTrips, ""], ["R3", CaseTooTall, ""]
             , ["R4", CaseResized, ""], ["R5", CaseWorkArea, ""], ["R6", CaseMaxTrips, ""], ["R7", CaseMinTrips, ""]
             , ["R8", CaseBeyondEdge, ""], ["R9", CaseSnapped, ""], ["R10", CaseEdges, ""]] {
         if (Only != "" && !InStr("," Only ",", "," c[1] ","))
@@ -192,6 +194,112 @@ CasePromptUnused(c, *) {
         Result(c, ok, "kept when it came forward: " k1 ", after 2.8 s without use: " (IsObject(Armed) ? "kept" : "ended") " | engine: " Tail(LastLog("cancel")))
     } finally PromptMs := saved, S.ArmMs := savedArm
     Close(p)
+}
+
+; A1-A4: the window that was active before the click is the one that is picked. The test tells the engine what
+; is in front after the click, so no window is activated.
+; A1: picked from the thumbnails of another screen's taskbar: moved there, once the thumbnails are gone
+CasePicked(c, *) {
+    a := StartWin(c "A", "plain", "noactivate,bottom"), b := StartWin(c "B", "plain", "noactivate,bottom")
+    PlaceNormal(a, Src), PlaceNormal(b, Src)
+    Pick("TaskListThumbnailWnd", a, a, [a, b])
+    See(0, true, true), See(a, true)                    ; mouse button down; released: in front, thumbnails still there
+    k := IsObject(Armed) && MonOfWin(a) = Src.h
+    See(a), Sleep(300)
+    st := State(a), line := LastLog("move")
+    Result(c, k && !IsObject(Armed) && st.mon = Tgt.h && InStr(line, "active window (thumbnail)") && InStr(line, "result: OK")
+        , Format("waits for the thumbnails to close: {} | after that: {} | engine: {}", k, st.desc, Tail(line)))
+    Close(a), Close(b)
+}
+
+; A2: not moved when it comes back by itself: later than PickMs after the mouse button was released, after it was
+; released away from the thumbnails, or because the click closed a window (the x on its thumbnail); nor when
+; another window came forward or it was minimized before
+CaseNotPicked(c, *) {
+    a := StartWin(c "A", "plain", "noactivate,bottom"), b := StartWin(c "B", "plain", "noactivate,bottom")
+    PlaceNormal(a, Src), PlaceNormal(b, Src)
+    note := "", bad := 0
+    for how in ["too late", "released elsewhere", "a window closed", "another window", "minimized before"] {
+        Pick("TaskListThumbnailWnd", a, a, [a, b], how = "minimized before")
+        if (how = "too late")
+            Armed.pick.at -= PickMs + 100, See(a, true)
+        else if (how = "released elsewhere")
+            See(0, true, true), See(0, true, true, true)
+        else if (how = "a window closed")
+            Show(b, 0), Sleep(100)
+        else if (how = "another window")
+            See(b)
+        if (how != "another window")
+            See(a)
+        ok := IsObject(Armed) && MonOfWin(a) = Src.h && (how = "another window" || !Armed.pick)
+        note .= " | " how ": " (ok ? "not moved" : "WRONG, " (MonOfWin(a) = Src.h ? "not moved" : "moved")), bad += !ok
+        Disarm()
+        if (how = "a window closed")
+            Show(b, 4), Sleep(100)
+    }
+    Result(c, !bad, LTrim(note, " |"))
+    Close(a), Close(b)
+}
+
+; A3: picked with its button on another screen's taskbar while the desktop or a taskbar is in front, where Windows
+; does not minimize it: moved there. Not when the click is on no app button, or when an app is in front.
+CasePickedBar(c, *) {
+    global OnButton
+    a := StartWin(c "A", "plain", "noactivate,bottom"), note := "", bad := 0
+    bar := DllCall("FindWindowW", "wstr", "Shell_TrayWnd", "ptr", 0, "ptr"), desk := DllCall("FindWindowW", "wstr", "Progman", "ptr", 0, "ptr")
+    for row in [["the desktop in front", desk, true, true], ["a taskbar in front", bar, true, true]
+            , ["the desktop in front, no app button", desk, false, false], ["its app in front", a, true, false]] {
+        PlaceNormal(a, Src)
+        OnButton := row[3], Pick("Shell_SecondaryTrayWnd", row[2], a, [])
+        See(row[2]), See(a), Sleep(150), See(a), Sleep(300)
+        moved := MonOfWin(a) = Tgt.h, ok := moved = row[4] && IsObject(Armed) != moved
+        note .= " | " row[1] ": " (ok ? "" : "WRONG, ") (moved ? "moved" : "not moved"), bad += !ok
+        Disarm()
+    }
+    OnButton := false
+    Result(c, !bad, LTrim(note, " |") " | engine: " Tail(LastLog("move")))
+    Close(a)
+}
+
+; A4: the x on the thumbnail of the active window closes it: the window that Windows brings forward then is not
+; moved, and the request goes on for the next click on the thumbnails, which moves the window it picks
+CaseClosed(c, *) {
+    a := StartWin(c "A", "plain", "noactivate,bottom"), b := StartWin(c "B", "plain", "noactivate,bottom")
+    PlaceNormal(a, Src), PlaceNormal(b, Src)
+    Pick("TaskListThumbnailWnd", a, a, [a, b])
+    Close(a)
+    OnWinEvent(0, 3, b, 0, 0, 0, 0), Sleep(300)
+    k := IsObject(Armed) && MonOfWin(b) = Src.h
+    if k {
+        Armed.wins := [b]
+        OnWinEvent(0, 3, b, 0, 0, 0, 0), Sleep(600)
+    }
+    st := State(b)
+    Result(c, k && st.mon = Tgt.h, Format("the next window after the x: {} | picked after that: {} | engine: {}"
+        , k ? "not moved" : "WRONG, moved", st.desc, Tail(LastLog("move"))))
+    Close(b)
+}
+
+; A5: on a busy PC a quick click can be over before the engine has written the request down. The window event that
+; completes the request (a minimized window is restored) or ends it (Alt+Tab) then arrives in the middle of that,
+; here when the name of the target screen is read for the log. The window is moved once, or the request is over.
+CaseEarly(c, *) {
+    a := StartWin(c, "plain", "noactivate,bottom"), note := "", bad := 0
+    for row in [["a window is restored", 0x17, true], ["Alt+Tab", 0x14, false]] {
+        PlaceNormal(a, Src)
+        ev := row[2], sent := 0, m := Tgt.Clone()
+        m.DefineProp("hwid", {get: (*) => (sent++ ? 0 : OnWinEvent(0, ev, a, 0, 0, 0, 0), Tgt.hwid)})
+        err := ""
+        try %"Arm"%("plain", Tgt.work.l + 9, Tgt.work.t + 9, m, "Shell_SecondaryTrayWnd", {fg: 0, front: "", before: 0, beforeMon: 0, beforeIconic: false, wins: []})
+        catch as e
+            err := ", error: " e.Message " (line " e.Line ")"
+        Sleep(300)
+        moved := MonOfWin(a) = Tgt.h, ok := sent && err = "" && !IsObject(Armed) && moved = row[3]
+        note .= " | " row[1] ": " (ok ? "" : "WRONG, ") (moved ? "moved" : "not moved") (IsObject(Armed) ? ", request still open" : "") err, bad += !ok
+        Disarm()
+    }
+    Result(c, !bad, LTrim(note, " |") " | engine: " Tail(LastLog("move")))
+    Close(a)
 }
 
 ; ---------------------------------------------------------------- round trips between screens of different shapes
@@ -520,6 +628,15 @@ StartRequest() {
     Armed.before := 0, Armed.beforeMon := 0, Armed.beforeIconic := 0
     Armed.fgWatch := false      ; the foreground belongs to the PC's user: a test request never watches it
 }
+
+; a request for the target screen, from a click on a window of class cls while front was in front, a was the active
+; window and wins had taskbar buttons; what the engine sees after it: the window in front, whether the thumbnails
+; are there, whether a mouse button is down, and with the mouse somewhere else
+Pick(cls, front, a, wins, iconic := false) {
+    %"Arm"%("plain", Tgt.work.l + 9, Tgt.work.t + 9, Tgt, cls, {fg: front, front: WinCls(front), before: a, beforeMon: Src.h, beforeIconic: iconic, wins: wins})
+    Armed.fgWatch := false, SetTimer(%"PickTick"%, 0)   ; See calls it instead of the timer
+}
+See(front, thumbs := false, down := false, off := false) => %"PickTick"%({fg: front, thumbs: thumbs, down: down, off: off})
 
 PlacePrompt(p) => DllCall("SetWindowPos", "ptr", p, "ptr", 0, "int", Src.work.l + 40, "int", Src.work.t + 40, "int", 0, "int", 0, "uint", 0x15)
 PromptPt(p) => (r := WinRect(p), {x: (r.l + r.r) // 2, y: (r.t + r.b) // 2})

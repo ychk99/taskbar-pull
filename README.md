@@ -30,6 +30,8 @@ Placement:
   different shapes or scaling (for example a wide monitor at 150 % and a tablet at 250 %), and
   always end up fully on the screen. A window you send to another screen and back returns to the
   size and place it had.
+- **Snapped windows** (a half or a quarter of the screen, for example) take the same part of the new
+  screen.
 
 Triggers:
 

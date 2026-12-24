@@ -14,6 +14,13 @@ All notable changes to Taskbar Pull. Versions follow [Semantic Versioning](https
 - A window snapped to a part of the screen, a half for example, takes the same part of the other screen.
   Before, it went back to the size it had before you snapped it, and to the old screen when you
   maximized and restored it.
+- Picking the window you are already using from the thumbnails of another screen's taskbar brings it
+  to that screen. Before, nothing happened, and you had to minimize the window first.
+- After a click on the desktop or on an empty part of a taskbar, the taskbar button of the window you
+  used last brings it to that button's screen. Before, the window came to the front on its old screen.
+- Closing a window with the X on its thumbnail does not move the window that comes to the front after it.
+- Windows 10: a quick Alt+click on the button of an app with several windows (a tap on a touchpad, for
+  example) opens its thumbnails. Before, they closed again at once.
 
 ## 1.1.1 - 2026-12-17
 
@@ -79,7 +86,7 @@ First public release (release candidate prepared 1 Nov 2026).
 
 ### Engine (unchanged from the private helper it grew out of)
 - Minimized windows, background windows, the already-active toggle, combined-button thumbnails and
-  Alt+click directly on a thumbnail; maximized windows stay maximized, other windows keep a
+  Alt+click directly on a thumbnail; maximized windows are maximized there too, other windows keep a
   proportional size across DPI and end up fully on the screen.
 - No key is ever sent into a full-screen window or a listed game.
 

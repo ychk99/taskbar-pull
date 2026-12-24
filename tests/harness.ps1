@@ -114,9 +114,13 @@ public static class TP {
   static void Send(INPUT[] a) { SendInput((uint)a.Length, a, Marshal.SizeOf(typeof(INPUT))); LastSend = GetTickCount(); }
   public static void Key(ushort vk, bool up) { var i = new INPUT[1]; i[0].type = 1; i[0].ki.vk = vk; i[0].ki.flags = up ? 2 : 0; Send(i); }
   public static void Click(int x, int y) { SetCursorPos(x, y); System.Threading.Thread.Sleep(40); var i = new INPUT[2]; i[0].type = 0; i[0].mi.dwFlags = 2; i[1].type = 0; i[1].mi.dwFlags = 4; Send(i); }
+  public static void Move(int dx, int dy) { var i = new INPUT[1]; i[0].type = 0; i[0].mi.dx = dx; i[0].mi.dy = dy; i[0].mi.dwFlags = 1; Send(i); }
   public static uint IdleMs() { var i = new LASTINPUTINFO(); i.cb = Marshal.SizeOf(i); GetLastInputInfo(ref i); return GetTickCount() - i.dwTime; }
   public static uint LastInputTick() { var i = new LASTINPUTINFO(); i.cb = Marshal.SizeOf(i); GetLastInputInfo(ref i); return i.dwTime; }
   public static int[] Cursor() { POINT p; GetCursorPos(out p); return new int[] { p.x, p.y }; }
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
+  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint f);
+  public static IntPtr RootAt(int x, int y) { POINT p; p.x = x; p.y = y; return GetAncestor(WindowFromPoint(p), 2); }
   public static int[] Rect(IntPtr h) { RECT r; GetWindowRect(h, out r); return new int[] { r.l, r.t, r.r, r.b }; }
   public static string Text(IntPtr h) { var s = new StringBuilder(512); GetWindowText(h, s, 512); return s.ToString(); }
   public static string Cls(IntPtr h) { var s = new StringBuilder(256); GetClassName(h, s, 256); return s.ToString(); }
@@ -205,11 +209,13 @@ function Get-FlyoutWindows {
     $list
 }
 # Point on thumbnail number $Index (0 = first window opened) of $Count in the flyout above a taskbar
-# button. The Windows 11 flyout is not exposed to UI Automation, so this uses its layout: items
-# 172 px wide (at 100 %), centred on the button, their centre 104 px above the button's centre.
+# button. .NET's UI Automation does not see the Windows 11 flyout, so this uses its layout: items
+# 172 px wide (at 100 %), centred on the button, their centre 104 px above the button's centre, the x
+# in the top right corner (CloseX, CloseY).
 function Get-ThumbPoint($Btn, $Screen, [int]$Index, [int]$Count) {
     $k = [TP]::Dpi($Screen.Mon) / 96.0
-    [pscustomobject]@{ Name = "thumbnail $($Index + 1)/$Count"; X = [int]($Btn.X + ($Index - ($Count - 1) / 2) * 172 * $k); Y = [int]($Btn.Y - 104 * $k) }
+    $x = [int]($Btn.X + ($Index - ($Count - 1) / 2) * 172 * $k); $y = [int]($Btn.Y - 104 * $k)
+    [pscustomobject]@{ Name = "thumbnail $($Index + 1)/$Count"; X = $x; Y = $y; CloseX = [int]($x + 72 * $k); CloseY = [int]($y - 68 * $k) }
 }
 # Thumbnail of a window in the taskbar's thumbnail flyout (UIA), as { Name, X, Y }
 function Find-Thumbnail([string]$title) {
@@ -246,6 +252,26 @@ function Send-Click([int]$x, [int]$y, [switch]$Alt) {
     if ($Alt) { [TP]::Key(0x12, $false); Start-Sleep -Milliseconds 60 }
     [TP]::Click($x, $y)
     if ($Alt) { Start-Sleep -Milliseconds 120; [TP]::Key(0x12, $true) }
+}
+# points the mouse at (x, y) with small movements, as a hand does: a taskbar button shows its thumbnails then, and a thumbnail its x
+function Send-Point([int]$x, [int]$y) {
+    [void][TP]::SetCursorPos($x - 6, $y)
+    foreach ($i in 1..6) { [TP]::Move(1, 0); Start-Sleep -Milliseconds 30 }
+    [void][TP]::SetCursorPos($x, $y); [TP]::Move(1, 0); [TP]::Move(-1, 0)
+}
+
+# clicks the desktop where no window covers it: the desktop is in front then, and a request still open in the app
+# under test ends. False when windows cover the desktop on every screen
+function Click-Desktop {
+    foreach ($s in Get-Screens) {
+        $w = $s.Work; $k = [TP]::Dpi($s.Mon) / 96.0
+        for ($y = $w[3] - 40 * $k; $y -gt $w[1]; $y -= 60 * $k) {
+            for ($x = $w[2] - 40 * $k; $x -gt $w[0]; $x -= 120 * $k) {
+                if ([TP]::Cls([TP]::RootAt($x, $y)) -in 'Progman', 'WorkerW') { Send-Click $x $y; Start-Sleep -Milliseconds 150; return $true }
+            }
+        }
+    }
+    $false
 }
 
 # ---------------------------------------------------------------- test windows

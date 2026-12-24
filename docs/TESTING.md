@@ -42,7 +42,11 @@ powershell -File tests\run-ui.ps1      -AppDir dist\stage\TaskbarPull -Steps Fir
 | 3 | Normal background window on the second screen, Alt+click on the primary taskbar: moved back |
 | 4a | Active window, Alt+click its button on another screen: Windows minimizes it, Taskbar Pull restores it there |
 | 4b | Active window already on that screen: the normal minimize is left alone |
+| 4c, 4d | The desktop (4c) or a taskbar (4d) in front, Alt+click the button of the window used last, on another screen: Windows brings it forward without minimizing it, and it is moved there |
 | 5 | Combined button, Alt+click opens the thumbnails, plain click on one: that window is moved |
+| 5a | The same with the thumbnail of the active window: it is moved too |
+| 5b | The active window is the only one of its app: its thumbnail opens by pointing at the button, Alt+click on it moves the window |
+| 5c, 5d | Alt+click on the X of a thumbnail closes that window; the active window (5c), or the one Windows brings forward after the active window was closed (5d), is not moved |
 | 5e | Plain click opens the thumbnails, Alt+click directly on one: that window is moved |
 | 6 | Plain click with plain click off: normal Windows behaviour |
 | 7 | Alt+click inside a window: nothing happens |
@@ -53,8 +57,15 @@ powershell -File tests\run-ui.ps1      -AppDir dist\stage\TaskbarPull -Steps Fir
 | G2 | Alt+click the full-screen window's own button: it receives no mask key and no Esc |
 | T | Tray menu: Enabled off, Alt+click does nothing; on again, it works |
 
-The Windows 11 thumbnail flyout is not exposed to UI Automation, so case 5/5e click the thumbnail by
-its layout (172 px wide items centred on the button, 104 px above it, at 100 % scaling). Windows
+Each case starts with a click on the desktop where no window covers it, which ends a request that the case
+before it may have left open (it waits 9 seconds instead when windows cover the desktop on every screen).
+The clicks are as quick as a tap on a touchpad: the button is released right after it was pressed.
+
+Windows 10 closes the thumbnails that opened by pointing at a button as soon as Alt is pressed, with or without
+Taskbar Pull, so there 5b, 5c and 5d click without Alt, with plain click on.
+
+.NET's UI Automation does not see the thumbnails of Windows 11, so the cases with thumbnails (5 to 5e) click
+them by their layout (172 px wide items centred on the button, 104 px above it, at 100 % scaling). Windows
 does not always report the window that a thumbnail click brings forward (no foreground event, seen
 on Windows 11 25H2 in December 2026), so once the thumbnails were in front the engine also checks
 the foreground itself while a request is open; the log then shows "came forward from the taskbar
@@ -114,6 +125,11 @@ focus and are cloaked (`-Visible` draws them); the prompt window is invisible an
 | P3 | A click into a prompt that was already there before the click cancels the request, as before |
 | P4 | A prompt that came forward but is not used ends the request |
 | P5 | A prompt that appears after the click without taking the foreground: a click in it keeps the request |
+| A1 | The active window is picked from the thumbnails of another screen's taskbar: moved there once the thumbnails are gone |
+| A2 | It is not moved when it comes back to the front by itself: more than 0.3 s after the mouse button was released, after the button was released away from the thumbnails, after the click closed a window, when another window came forward, or when it was minimized before |
+| A3 | Its button clicked while the desktop or a taskbar is in front: moved there; not when the click was on no app button, or while its app was in front |
+| A4 | The X on the thumbnail of the active window: the window that Windows brings forward then is not moved, and the next one picked from the thumbnails is |
+| A5 | A quick click on a busy PC is over before the engine has finished noting it, so the window event that completes the request (a minimized window is restored) or ends it (Alt+Tab) arrives in the middle of that: the window is moved, or the request is over, without an error |
 | R1 | The placement rule alone, no window: for a tablet (3200x2016 work area) and a 16:9 screen (2560x1368), 3840x2064 and 2560x1368, 3840x2064 and 1920x1032, and a portrait screen (1440x2488) and 2560x1368, windows of five shapes and places go there and back 5 times, starting on either screen: the size comes back to the pixel (within 1 px when the window starts on the screen with more pixels), does not change after the first round trip, and a window against an edge is against the same edge on both screens |
 | R2 | A window goes there and back 5 times between the two connected screens whose shapes differ most: exactly the same rectangle on each screen every time; on the other screen, the same shape and the same share of the work area |
 | R3 | A window as tall as its whole screen (over the taskbar, like a game in a borderless window) is too tall for the other screen: made smaller there with the same shape, inside the work area; sent back, exactly its old rectangle |
@@ -134,10 +150,37 @@ focus and are cloaked (`-Visible` draws them); the prompt window is invisible an
 
 ## Results of 1.1.2 (24 Dec 2026)
 
+### The finished version, on GitHub's machines
+
+GitHub's machines with a second, virtual screen: Windows Server 2025, whose taskbar is the one of Windows 11,
+and Windows Server 2022, whose taskbar is the one of Windows 10.
+
+- Engine cases: 27 of 27 pass on each of five pairs of screens: 1024x768 at 100 % twice; 1920x1080 at 100 %
+  and 3840x2160 at 200 %; 1920x1080 at 125 % and 3200x2136 at 250 %; the two screens of PC 2;
+  3840x2160 at 200 % to the left of a main screen of 1920x1080 at 150 %.
+- Windows snapped with Win+arrow keys, maximized, minimized or dragged with the mouse before or after they
+  went to the other screen: 27 of 27 checks on each of these pairs.
+- Click cases: 21 of 21 pass on Windows Server 2025 with 1920x1080 at 100 % and 3840x2160 at 200 %, with the
+  two screens of PC 2, and on a machine kept busy by eight endless loops; 21 of 21 on Windows Server
+  2022 with 1920x1080 at 100 % and 2560x1440 at 150 %.
+- 1.1.1 on the first of these pairs: 4c, 4d, 5a, 5b and 5d fail, 4a, 5 and 5c pass.
+- A5 fails with the engine as it was before that correction, on all five pairs. The fault was seen once in a click
+  case, on a machine that noticed the click 3 s late.
+- What a click does there: the window picked from the thumbnails or with its button is in front 3 to 12 ms after
+  the mouse button is released, and the thumbnails are gone 4 to 9 ms later. The limits in the engine (PickMs,
+  PickHoldMs) come from these.
+
+### A first build, on the test PCs
+
+This build had the same size and place after a round trip, but not yet the corrections for snapped windows, windows
+picked from thumbnails and quick clicks.
+
+PC 2, locked: engine cases 19 of 19.
+
 PC 1, with a third screen: a tablet showing a streamed Windows display, 3200x2136 at 250 % (work area
 3200x2016), to the right of the main screen. The PC had little free memory during the tests.
 
-- Engine cases on the 1.1.2 build: 19 of 19 pass. R2 to R7 used the tablet's screen and the
+- Engine cases: 19 of 19 pass. R2 to R7 used the tablet's screen and the
   2560x1440 screen at 150 %, the two screens whose shapes differ most: in R2 a window of 1760x1108 on
   the tablet is 1297x816 on the other screen and back at 1760x1108, in the same place, after each of
   the 5 round trips.
@@ -159,7 +202,8 @@ PC 1, with a third screen: a tablet showing a streamed Windows display, 3200x213
   125 %, 175 % and 250 %), 0 problems.
 - Click cases: 14 of 15 in the full run. 5e (Alt+click on a thumbnail) passed in 1 of 3 runs: each
   time it missed, Windows had already made that window the active one before the click, so it was not
-  moved. 5 passed in all 3 runs. With the 1.1.1 build, 5 and 5e passed in the one run made.
+  moved. The finished version moves it (A1, 5a, 5b). 5 passed in all 3 runs. With the 1.1.1 build, 5
+  and 5e passed in the one run made.
 - Settings cases: FirstRun, Tray (English and French) and Keys pass. The Settings step missed twice
   on the busy PC, probably because the second start of the app, which opens the settings of the copy
   already running, came while that copy was still starting. The settings window opened in the Keys step.
