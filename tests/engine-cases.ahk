@@ -51,7 +51,7 @@ Main() {
             , ["P1", CasePrompt, "foreground"], ["P2", CasePrompt, "restored"], ["P3", CasePromptOld, ""], ["P4", CasePromptUnused, ""]
             , ["P5", CasePromptNew, ""], ["R1", CaseMapping, ""], ["R2", CaseRoundTrips, ""], ["R3", CaseTooTall, ""]
             , ["R4", CaseResized, ""], ["R5", CaseWorkArea, ""], ["R6", CaseMaxTrips, ""], ["R7", CaseMinTrips, ""]
-            , ["R8", CaseBeyondEdge, ""], ["R9", CaseSnapped, ""]] {
+            , ["R8", CaseBeyondEdge, ""], ["R9", CaseSnapped, ""], ["R10", CaseEdges, ""]] {
         if (Only != "" && !InStr("," Only ",", "," c[1] ","))
             continue
         try c[2].Call(c[1], c[3])
@@ -247,7 +247,7 @@ CaseRoundTrips(c, *) {
         ok := ok && RectEq(back, r0) && RectEq(there, first) && InStr(l1, "result: OK") && InStr(l2, "result: OK")
         trail .= Format(" | round trip {}: {} there, {} back", A_Index, TDesc(there), TDesc(back))
     }
-    ok := ok && TNear(first, want, 1)
+    ok := ok && TNear(first, want, TTol(two))
     Result(c, ok, Format("{} and {} | start {} | expected there {}{}", TScr(one), TScr(two), TDesc(r0), TDesc(want), trail))
     Close(h)
 }
@@ -266,7 +266,7 @@ CaseTooTall(c, *) {
     want := TExpect(r0, one.work, two.work)
     TMoveTo(h, two), there := WinRect(h), l1 := LastLog("move")
     TMoveTo(h, one), back := WinRect(h), l2 := LastLog("move")
-    ok := TNear(there, want, 1) && Inside(there, two.work) && Abs(TWid(there) - THgt(there) * TWid(r0) / THgt(r0)) <= 1
+    ok := TNear(there, want, TTol(two)) && Inside(there, Grow(two.work, TTol(two))) && Abs(TWid(there) - THgt(there) * TWid(r0) / THgt(r0)) <= TTol(two)
         && RectEq(back, r0) && InStr(l1, "result: OK") && InStr(l2, "result: OK")
     Result(c, ok, Format("{} -> {} | start {} | there {}, expected {} (same shape: {} wide for {} high) | back {} | engine there: {} | engine back: {}"
         , TScr(one), TScr(two), TDesc(r0), TDesc(there), TDesc(want), Round(THgt(there) * TWid(r0) / THgt(r0), 1), THgt(there)
@@ -284,7 +284,7 @@ CaseResized(c, *) {
     hand := TPlace(h, {l: there.l + 30, t: there.t + 20, r: there.r - 90, b: there.b - 60})     ; as if resized by hand
     want := TExpect(hand, two.work, one.work)
     TMoveTo(h, one), back := WinRect(h), line := LastLog("move")
-    ok := TNear(back, want, 1) && !RectEq(back, r0) && !InStr(line, "back to the size and place") && InStr(line, "result: OK")
+    ok := TNear(back, want, TTol(one)) && !RectEq(back, r0) && !InStr(line, "back to the size and place") && InStr(line, "result: OK")
     Result(c, ok, Format("{} -> {}: {} | resized there to {} | back: {}, expected {} (the old rectangle was {}) | engine: {}"
         , TScr(one), TScr(two), TDesc(there), TDesc(hand), TDesc(back), TDesc(want), TDesc(r0), Tail(line)))
     Close(h)
@@ -308,7 +308,7 @@ CaseWorkArea(c, *) {
         note := "no record of the move to change: " e.Message
     want := TExpect(there, two.work, one.work)
     TMoveTo(h, one), back := WinRect(h), line := LastLog("move")
-    ok := TNear(back, want, 1) && !RectEq(back, r0) && !InStr(line, "back to the size and place") && InStr(line, "result: OK")
+    ok := TNear(back, want, TTol(one)) && !RectEq(back, r0) && !InStr(line, "back to the size and place") && InStr(line, "result: OK")
     Result(c, ok, Format("{} -> {}: {} | {} | back: {}, expected {} (the old rectangle was {}) | engine: {}"
         , TScr(one), TScr(two), TDesc(there), note, TDesc(back), TDesc(want), TDesc(r0), Tail(line)))
     Close(h)
@@ -335,7 +335,7 @@ CaseMaxTrips(c, *) {
         ok := ok && sa.max && sa.mon = two.h && sb.max && sb.mon = one.h && RectEq(ra, first) && RectEq(rb, r0)
         trail .= Format(" | round trip {}: restore {} there, {} back", A_Index, TDesc(ra), TDesc(rb))
     }
-    ok := ok && TNear(first, want, 1)
+    ok := ok && TNear(first, want, TTol(two))
     Result(c, ok, Format("maximized window, {} and {} | restore rectangle at the start {}, expected there {}{}"
         , TScr(one), TScr(two), TDesc(r0), TDesc(want), trail))
     Close(h)
@@ -352,7 +352,7 @@ CaseMinTrips(c, *) {
     Show(h, 7), Sleep(400)
     TMoveTo(h, one), back := WinRect(h), sb := State(h)
     want := TExpect(r0, one.work, two.work)
-    ok := !sa.min && sa.mon = two.h && TNear(there, want, 1) && !sb.min && sb.mon = one.h && RectEq(back, r0)
+    ok := !sa.min && sa.mon = two.h && TNear(there, want, TTol(two)) && !sb.min && sb.mon = one.h && RectEq(back, r0)
     Result(c, ok, Format("minimized window, {} and {} | start {} | there {}, expected {} | back {}"
         , TScr(one), TScr(two), TDesc(r0), TDesc(there), TDesc(want), TDesc(back)))
     Close(h)
@@ -370,17 +370,16 @@ CaseBeyondEdge(c, *) {
     want := TExpect(r0, one.work, two.work)
     TMoveTo(h, two), there := WinRect(h), l1 := LastLog("move")
     TMoveTo(h, one), back := WinRect(h), fr := FrameRect(h), l2 := LastLog("move")
-    ok := TNear(there, want, 1) && TWid(back) = TWid(r0) && THgt(back) = THgt(r0) && Inside(fr, one.work)
-        && Abs(fr.l - one.work.l) <= 1 && Abs(fr.b - one.work.b) <= 1 && InStr(l1, "result: OK") && InStr(l2, "result: OK")
+    ok := TNear(there, want, TTol(two)) && TWid(back) = TWid(r0) && THgt(back) = THgt(r0) && Inside(fr, Grow(one.work, TTol(one)))
+        && Abs(fr.l - one.work.l) <= TTol(one) && Abs(fr.b - one.work.b) <= TTol(one) && InStr(l1, "result: OK") && InStr(l2, "result: OK")
     Result(c, ok, Format("{} and {} | start {} | there {}, expected {} | back {}, visible frame {} | engine back: {}"
         , TScr(one), TScr(two), TDesc(r0), TDesc(there), TDesc(want), TDesc(back), TDesc(fr), Tail(l2)))
     Close(h)
 }
 
-; R9: a window snapped to the full height of its screen, as by a double click on its top border (sent as a
-; message, no mouse): Windows still reports the rectangle from before as its restore rectangle. It goes to
-; the other screen with the shape and the share it has while snapped; sent back, it gets exactly the
-; rectangle it had while snapped
+; R9: a window snapped to a part of the screen (to its full height, with the message that a double click on
+; its top border sends: no mouse) takes the same part of the other screen. It is there again after a minimize
+; and restore and after a maximize and restore, and the way back gives it its old rectangle.
 CaseSnapped(c, *) {
     pr := TPair(), one := pr[1], two := pr[2]
     h := StartWin(c, "plain")
@@ -390,18 +389,50 @@ CaseSnapped(c, *) {
     DllCall("SendMessageTimeoutW", "ptr", h, "uint", 0xA3, "ptr", 12, "ptr", (y & 0xFFFF) << 16 | (x & 0xFFFF)
         , "uint", 2, "uint", 3000, "ptr*", &res)
     Bottom(h), Sleep(600)
-    snap := WinRect(h), arr := DllCall("IsWindowArranged", "ptr", h)
-    if RectEq(snap, GetWP(h).n) {
+    snap := WinRect(h), f := FrameRect(h)
+    if !DllCall("IsWindowArranged", "ptr", h) {
         Close(h)
         return Result(c, false, "case not exercised: the message did not snap the test window (" TDesc(snap) ")")
     }
-    want := TExpect(snap, one.work, two.work)
-    TMoveTo(h, two), there := WinRect(h), l1 := LastLog("move")
+    kx := TWid(two.work) / TWid(one.work), ky := THgt(two.work) / THgt(one.work)
+    want := {l: two.work.l + Round((f.l - one.work.l) * kx), t: two.work.t + Round((f.t - one.work.t) * ky)
+        , r: two.work.l + Round((f.r - one.work.l) * kx), b: two.work.t + Round((f.b - one.work.t) * ky)}
+    TMoveTo(h, two), there := WinRect(h), fr := FrameRect(h), l1 := LastLog("move")
+    Show(h, 7), Sleep(400), Show(h, 4), Sleep(700), a := WinRect(h)       ; minimized and restored
+    Show(h, 3), Sleep(600), Show(h, 4), Sleep(700), b := WinRect(h)       ; maximized and restored
     TMoveTo(h, one), back := WinRect(h), l2 := LastLog("move")
-    ok := TNear(there, want, 1) && RectEq(back, snap) && InStr(l1, "result: OK") && InStr(l2, "result: OK")
-    Result(c, ok, Format("{} and {} | before {} | snapped {} (arranged: {}) | there {}, expected {} | back {} | engine there: {} | engine back: {}"
-        , TScr(one), TScr(two), TDesc(r0), TDesc(snap), arr, TDesc(there), TDesc(want), TDesc(back), Tail(l1), Tail(l2)))
+    ok := TNear(fr, want, TTol(two) + 1) && Inside(fr, Grow(two.work, TTol(two))) && RectEq(a, there) && RectEq(b, there) && RectEq(back, snap)
+        && InStr(l1, "result: OK") && InStr(l2, "result: OK")
+    Result(c, ok, Format("{} and {} | before {} | snapped {}, visible frame {} | visible frame there {}, expected {} | there {}, after minimize and restore {}, after maximize and restore {} | back {} | engine there: {} | engine back: {}"
+        , TScr(one), TScr(two), TDesc(r0), TDesc(snap), TDesc(f), TDesc(fr), TDesc(want), TDesc(there), TDesc(a), TDesc(b), TDesc(back), Tail(l1), Tail(l2)))
     Close(h)
+}
+
+; R10: windows against the left and the right edge of each screen, as high as the work area, so that their
+; invisible borders reach onto a screen beside it: placed there exactly, and back at exactly the same place
+; after a trip to the other screen. For an app of today (pm2) and for older ones (plain, unaware), whose
+; coordinates Windows converts wherever the scaling is not theirs.
+CaseEdges(c, *) {
+    pr := TPair(), bad := 0, runs := 0
+    for kind in ["pm2", "plain", "unaware"] {
+        win := StartWin(c, kind)
+        for i in [1, 2]
+            for side in ["left", "right"] {
+                one := pr[i], two := pr[3 - i], wk := one.work
+                mid := TPlace(win, TShape(wk, [0.3, 0.2, 0.4, 0.4])), f := FrameRect(win)    ; the width of its borders here
+                wid := Round(0.5 * TWid(wk)), l := side = "left" ? wk.l : wk.r - wid
+                want := {l: l, t: wk.t, r: l + wid, b: wk.b}
+                r0 := TPlace(win, {l: l + mid.l - f.l, t: wk.t + mid.t - f.t, r: want.r + mid.r - f.r, b: wk.b + mid.b - f.b}), fr := FrameRect(win)
+                TMoveTo(win, two), there := WinRect(win), whole := Inside(FrameRect(win), Grow(two.work, TTol(two))), l1 := LastLog("move")
+                TMoveTo(win, one), back := WinRect(win), l2 := LastLog("move")
+                ok := TNear(fr, want, TTol(one)) && whole && RectEq(back, r0) && InStr(l1, "result: OK") && InStr(l2, "result: OK")
+                runs++, bad += !ok
+                H(Format("  {} {} window, {} edge of {}: visible frame {}, wanted {} | there {} | from {}, back {}{}", ok ? "ok " : "BAD", kind, side, TScr(one)
+                    , TDesc(fr), TDesc(want), TDesc(there), TDesc(r0), TDesc(back), ok ? "" : " | engine there: " Tail(l1) " | engine back: " Tail(l2)))
+            }
+        Close(win)
+    }
+    Result(c, !bad, Format("{} windows against an edge, {} with a problem (lines above)", runs, bad))
 }
 
 ; ---------------------------------------------------------------- helpers
@@ -570,8 +601,9 @@ TShape(wk, shp) {
 TPlace(h, r) {
     if (IsIconic(h) || IsZoomed(h))
         Show(h, 4), Sleep(300)
-    DllCall("SetWindowPos", "ptr", h, "ptr", 1, "int", r.l, "int", r.t, "int", TWid(r), "int", THgt(r), "uint", 0x10)
-    Sleep 300
+    loop 2                                          ; again once it has the other screen's scaling
+        SetPos(h, r), Sleep(150)
+    Bottom(h)
     return WinRect(h)
 }
 
@@ -584,5 +616,8 @@ TMoveTo(h, m) {
 TWid(r) => r.r - r.l
 THgt(r) => r.b - r.t
 TDesc(r) => Format("{}x{} at {},{}", TWid(r), THgt(r), r.l, r.t)
+; how far off a window of an older app can be on screen m: Windows gives it only places and sizes in whole
+; pixels of that app, which are larger than the screen's where the scaling is higher
+TTol(m) => Ceil(m.scale / 100)
 TNear(a, b, d) => Abs(a.l - b.l) <= d && Abs(a.t - b.t) <= d && Abs(a.r - b.r) <= d && Abs(a.b - b.b) <= d
 TScr(m) => Format("{} ({}x{} work area, {}%)", m.name, TWid(m.work), THgt(m.work), m.scale)
