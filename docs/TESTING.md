@@ -21,9 +21,9 @@ powershell -File tests\run-ui.ps1      -AppDir dist\stage\TaskbarPull -Steps Fir
   uses the virtual touchscreen descriptor to test in-memory single and multiple contacts.
   On a locked desktop it checks that the lock screen cannot trigger a pull, then tests the
   app button bounds and target display separately. It reports the unavailable gesture tests.
-- **Real desktop** (`run-cases.ps1`, `run-ui.ps1`): the click cases send real input (SendInput, and taps on a
-  virtual touchscreen) and the
-  settings cases open the app's windows on screen, so both only run while nobody uses the PC:
+- **Real desktop** (`run-cases.ps1`, `run-ui.ps1`): the click cases send real input (SendInput, and
+  taps on a virtual touchscreen) and the settings cases open the app's windows on screen, so both only
+  run while nobody uses the PC:
   `tests\harness.ps1` waits until the PC has been idle for 2 minutes, is unlocked with no screen saver
   running, and has no game or full-screen app in front, and aborts a burst as soon as real input
   arrives. They use their own test windows (renamed
@@ -178,8 +178,8 @@ and Windows Server 2022, whose taskbar is the one of Windows 10.
 - F1 failed on Windows Server 2022 because the first lookup of an app button took longer than the 0.1 s in which the
   mouse click that Windows makes of a tap was recognized. That time now starts after the lookup; the touch
   case for it ("promoted mouse during a slow lookup of the button ignored") fails without the correction.
-- A5 fails with the engine as it was before that correction, on all five pairs. The fault was seen once in a click
-  case, on a machine that noticed the click 3 s late.
+- A5 fails on all five pairs with the engine as it was before the correction made for it. That fault was seen once
+  in a click case, on a machine that noticed the click 3 s late.
 - What a click does there: the window picked from the thumbnails or with its button is in front 3 to 12 ms after
   the mouse button is released, and the thumbnails are gone 4 to 9 ms later. The limits in the engine (PickMs,
   PickHoldMs) come from these.
