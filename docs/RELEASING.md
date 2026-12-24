@@ -17,8 +17,9 @@
    `wingetcreate update YsIdeas.TaskbarPull -v X.Y.Z -u <url> --submit`, which opens it too.)
 6. Microsoft Store: build the MSIX with the identity from Partner Center
    (`-IdentityName`, `-Publisher`, `-PublisherDisplayName` from *Product management > Product
-   identity*), upload `TaskbarPull-X.Y.Z-x64.msix` in a new submission. The version must be higher
-   than the last one submitted (the fourth part is always 0).
+   identity*), or run the `release` workflow by hand with these three values and take the MSIX from its
+   artifact. Upload `TaskbarPull-X.Y.Z-x64.msix` in a new submission. The version must be higher than
+   the last one submitted (the fourth part is always 0).
 
 ## MSIX notes
 
