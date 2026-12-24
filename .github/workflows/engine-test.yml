@@ -39,7 +39,7 @@ jobs:
         shell: powershell
         run: |
           $t = "$env:RUNNER_TEMP\t"
-          Invoke-WebRequest 'https://www.amyuni.com/downloads/usbmmidd_v2.zip' -OutFile "$t\u.zip" -UseBasicParsing
+          foreach ($i in 1..5) { try { Invoke-WebRequest 'https://www.amyuni.com/downloads/usbmmidd_v2.zip' -OutFile "$t\u.zip" -UseBasicParsing; break } catch { "$_"; Start-Sleep 10 } }
           Expand-Archive "$t\u.zip" "$t\u" -Force
           # one more size for the virtual screen: a tablet's
           $k = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\WUDF\Services\usbmmIdd\Parameters\Monitors'

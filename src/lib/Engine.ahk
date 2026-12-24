@@ -672,12 +672,12 @@ Slack(m) => Ceil(m.scale / 100)
 ScreenKey(m) => Format("{},{},{},{} {}%", m.work.l, m.work.t, m.work.r, m.work.b, m.scale)
 RectNear(a, b, d) => Abs(a.l - b.l) <= d && Abs(a.t - b.t) <= d && Abs(a.r - b.r) <= d && Abs(a.b - b.b) <= d
 
-; An app without per-monitor scaling has screen coordinates of its own. Windows converts them for this app
-; one corner at a time, each by the screen it is on, which goes wrong for a window at the edge between two
-; screens with different scaling: its invisible borders reach onto the other screen, and the window came out
-; larger, over the edge and over the taskbar. The rectangles of such a window are therefore set and read in
-; its own coordinates (SetPos, SetWP, GetWP), and InSpace converts them as a whole, by the screen the window
-; is on.
+; An app without per-monitor scaling has screen coordinates of its own. When this app moves its window,
+; Windows converts each part of the rectangle by the screen it is on. That goes wrong at the edge between
+; two screens with different scaling: the invisible border of the window reaches onto the other screen, and
+; the window comes out larger, over the edge and over the taskbar. The rectangles of such a window are
+; therefore set and read in its own coordinates (SetPos, SetWP, GetWP), and InSpace converts them as a
+; whole, by the screen the window is on.
 ; The thread's DPI context is switched and switched back within one expression, so that no timer or event
 ; of this app runs in between.
 SetPos(h, r) {
