@@ -149,11 +149,8 @@ TouchPoint(d, x, y, id, pressed, now) {
         if !pressed
             return
         d.down := true, d.tap := 0
-        hw := DllCall("WindowFromPoint", "int64", (y << 32) | (x & 0xFFFFFFFF), "ptr")
-        root := hw ? DllCall("GetAncestor", "ptr", hw, "uint", 2, "ptr") : 0
-        cls := WinCls(root)
-        bar := cls = "Shell_TrayWnd" || cls = "Shell_SecondaryTrayWnd"
-        thumb := cls = "TaskListThumbnailWnd" || (cls = "XamlExplorerHostIslandWindow" && !IsSwitcher(root))
+        root := RootAt(x, y), cls := WinCls(root)
+        bar := IsBar(cls), thumb := IsThumbs(cls) && !IsSwitcher(root)
         if !(bar || thumb) {
             if (IsObject(Armed) && !KeepForPrompt(root, x, y, cls))
                 Disarm("touch outside the taskbar and its thumbnails")
@@ -165,7 +162,7 @@ TouchPoint(d, x, y, id, pressed, now) {
         slop := Max(12, Round(12 * dpi / 96))
         if TouchNear(TouchLastMouse, x, y, now, 80)
             return
-        d.tap := {id: id, x: x, y: y, root: root, cls: cls, bar: bar, at: now, slop: slop, old: ClickOrigin()}
+        d.tap := {id: id, x: x, y: y, root: root, cls: cls, bar: bar, at: now, slop: slop, old: ClickOrigin(cls)}
         return
     }
     d.down := pressed, tap := d.tap

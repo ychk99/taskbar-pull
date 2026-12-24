@@ -11,7 +11,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { name: 'A same size, 100 %', set: "'1024x768@100','1024x768@100'" }
           - { name: 'B 1920x1080 100 %, then 3840x2160 200 %', set: "'1920x1080@100','3840x2160@200'" }
+          - { name: 'C 1920x1080 125 %, then 3200x2136 250 %', set: "'1920x1080@125','3200x2136@250'" }
           - { name: 'D 3840x2160 200 % main, 1920x1080 100 % at its left, older apps at 200 %', set: "'1920x1080@100@-1920,483','3840x2160@200@0,0'", own: 'yes' }
           - { name: 'E 1920x1080 150 % main, 3840x2160 200 % at its left, older apps at 150 %', set: "'1920x1080@150@0,0','3840x2160@200@-3840,-300'", own: 'yes' }
     name: ${{ matrix.name }}
@@ -27,18 +29,23 @@ jobs:
           $h = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes("$t\ahk.zip"))).Replace('-','')
           if ($h -ne 'CA1A595ACA4528755D8D4CD7FED23D497A37BD9A0B6892072612D68DEE1BD00A') { throw "hash $h" }
           Expand-Archive "$t\ahk.zip" "$t\ahk" -Force
-          foreach ($v in ,@{n='new'; r='5fcff25'}) {
+          foreach ($v in ,@{n='new'; r='HEAD'}) {
             $a = "$t\$($v.n)"; New-Item -ItemType Directory -Force "$a\lib" | Out-Null
             Copy-Item "$t\ahk\AutoHotkey64.exe" "$a\TaskbarPull.exe"
             git archive --format=zip -o "$t\$($v.n).zip" $v.r src/lib; Expand-Archive "$t\$($v.n).zip" "$t\x-$($v.n)" -Force
             Copy-Item "$t\x-$($v.n)\src\lib\*.ahk" "$a\lib"
           }
+      - uses: actions/cache@v4
+        with: { path: 'C:\tpdriver', key: usbmmidd-v2 }
       - name: Screens
         shell: powershell
         run: |
           $t = "$env:RUNNER_TEMP\t"
-          foreach ($i in 1..5) { try { Invoke-WebRequest 'https://www.amyuni.com/downloads/usbmmidd_v2.zip' -OutFile "$t\u.zip" -UseBasicParsing; break } catch { "$_"; Start-Sleep 10 } }
-          Expand-Archive "$t\u.zip" "$t\u" -Force
+          if (!(Test-Path C:\tpdriver\u.zip)) {
+            New-Item -ItemType Directory -Force C:\tpdriver | Out-Null
+            foreach ($i in 1..12) { try { Invoke-WebRequest 'https://www.amyuni.com/downloads/usbmmidd_v2.zip' -OutFile C:\tpdriver\u.zip -UseBasicParsing; break } catch { "$_"; Start-Sleep 20 } }
+          }
+          Expand-Archive C:\tpdriver\u.zip "$t\u" -Force
           # one more size for the virtual screen: a tablet's
           $k = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\WUDF\Services\usbmmIdd\Parameters\Monitors'
           $d = Get-ChildItem "$t\u" -Recurse -Filter deviceinstaller64.exe | Select-Object -First 1

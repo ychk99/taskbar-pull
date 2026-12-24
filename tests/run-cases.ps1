@@ -6,7 +6,7 @@
 #>
 param(
     [Parameter(Mandatory)] [string]$AppDir,
-    [string[]]$Cases = @('1', '2', '3', '4a', '4b', '5', '5e', '6', '7', '8', 'P', 'P2', 'G1', 'G2', 'T'),
+    [string[]]$Cases = @('1', '2', '3', '4a', '4b', '4c', '4d', '5', '5a', '5b', '5c', '5d', '5e', '6', '7', '8', 'P', 'P2', 'G1', 'G2', 'T'),
     [string]$Out,
     [int]$WaitMin = 90,
     [switch]$NoUserInstance
@@ -19,7 +19,7 @@ $AppDir = (Resolve-Path $AppDir).Path
 $script:HLog = $Out
 New-Item -ItemType Directory -Force $TestDir | Out-Null
 Copy-Item "$PSScriptRoot\tpwin.ahk" $TestDir -Force
-foreach ($n in 'TPTestA', 'TPTestB', 'TPTestM', 'TPTestF') { Copy-Item "$AppDir\TaskbarPull.exe" "$TestDir\$n.exe" -Force }
+foreach ($n in 'TPTestA', 'TPTestB', 'TPTestC', 'TPTestM', 'TPTestF') { Copy-Item "$AppDir\TaskbarPull.exe" "$TestDir\$n.exe" -Force }
 $Profile = Join-Path $TestDir 'profile'
 
 # ---- wait until it is safe
@@ -43,6 +43,13 @@ function Result($case, [bool]$pass, [string]$detail) { $results[$case] = "$(if (
 function LogSince([datetime]$t) { $k = $t.AddSeconds(-1).ToString('yyyy-MM-dd HH:mm:ss'); Get-AppLog $Profile | ForEach-Object { $_.TrimStart([char]0xFEFF) } | Where-Object { $_ -match '^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d' -and $_.Substring(0, 19) -ge $k } }
 function Btn($scr, $exe) { $b = Find-TaskbarButton $scr.Taskbar $exe; if (-not $b) { throw "no taskbar button for $exe on $($scr.Dev)" }; $b }
 function Settle([int]$ms = 900) { Start-Sleep -Milliseconds $ms }
+# thumbnail number $i of $n above button $b on the other screen's taskbar
+function Thumb([string]$title, $b, [int]$i, [int]$n) { $th = Find-Thumbnail $title; if ($th) { $th } else { Get-ThumbPoint $b $other $i $n } }
+# points at the button of an app that has one window until its thumbnail opens, then at the thumbnail; returns it
+function Open-Thumb([string]$title, [string]$exe) {
+    $b = Btn $other $exe; Send-Point $b.X $b.Y; Settle 1500
+    $th = Thumb $title $b 0 1; Send-Point $th.X $th.Y; Settle 400; $th
+}
 function Restart-App([hashtable]$General = @{}, [hashtable]$Guard = @{}) {
     Stop-App; Write-Settings $Profile $General $Guard; [void](Start-App $Profile); Start-Sleep -Milliseconds 1500
 }
@@ -71,7 +78,7 @@ try {
                     $st = Get-WinState $wins.A
                     Result $c ($st.State -eq 'normal' -and $st.Screen -eq $other.Dev) "A: $($st.State) on $($st.Screen) [$($st.Rect)] fg=$($st.Foreground)"
                 }
-                '2' {   # maximized background window -> other screen, stays maximized
+                '2' {   # maximized background window -> other screen, maximized there
                     Set-TestWindow $wins.A $prim 'max'; [void][TP]::Front($wins.M); Settle 400
                     $b = Btn $other 'TPTestA'; Send-Click $b.X $b.Y -Alt; Settle
                     $st = Get-WinState $wins.A
@@ -89,27 +96,56 @@ try {
                     $st = Get-WinState $wins.A
                     Result $c ($st.State -eq 'normal' -and $st.Screen -eq $other.Dev) "A: $($st.State) on $($st.Screen) [$($st.Rect)] fg=$($st.Foreground)"
                 }
-                '4b' {  # active window already on the clicked screen: the normal minimize stays
+                '4b' {  # active window already on the clicked screen: the normal minimize is left alone
                     Set-TestWindow $wins.A $other 'normal'; [void][TP]::Front($wins.A); Settle 400
                     $b = Btn $other 'TPTestA'; Send-Click $b.X $b.Y -Alt; Settle
                     $st = Get-WinState $wins.A
                     Result $c ($st.State -eq 'minimized') "A: $($st.State) on $($st.Screen)"
                 }
+                { $_ -in '4c', '4d' } {  # the desktop (4c) or a taskbar (4d) in front: a click on the button of the window used last does not minimize it
+                    Set-TestWindow $wins.A $prim 'normal'; [void][TP]::Front($wins.A); Settle 400
+                    [void][TP]::Front($(if ($c -eq '4c') { [TP]::FindWindow('Progman', $null) } else { $other.Taskbar })); Settle 600
+                    $front = [TP]::Cls([TP]::GetForegroundWindow())
+                    $b = Btn $other 'TPTestA'; Send-Click $b.X $b.Y -Alt; Settle
+                    $st = Get-WinState $wins.A
+                    Result $c ($front -in 'Progman', 'WorkerW', 'Shell_TrayWnd', 'Shell_SecondaryTrayWnd' -and $st.State -eq 'normal' -and $st.Screen -eq $other.Dev) "[$front] in front before; A: $($st.State) on $($st.Screen) [$($st.Rect)] fg=$($st.Foreground)"
+                }
                 '5' {   # combined button: Alt+click opens the flyout, plain click on B2's thumbnail
                     Set-TestWindow $wins.B1 $prim; Set-TestWindow $wins.B2 $prim; [void][TP]::Front($wins.M); Settle 400
                     $b = Btn $other 'TPTestB'; Send-Click $b.X $b.Y -Alt; Settle 1200
-                    $th = Find-Thumbnail 'Taskbar Pull test B2'
-                    if (-not $th) { $th = Get-ThumbPoint $b $other 1 2 }
-                    Send-Click $th.X $th.Y; Settle
+                    $th = Thumb 'Taskbar Pull test B2' $b 1 2; Send-Click $th.X $th.Y; Settle
                     $st = Get-WinState $wins.B2
                     Result $c ($st.Screen -eq $other.Dev -and $st.State -ne 'minimized') "B2: $($st.State) on $($st.Screen) fg=$($st.Foreground) (thumbnail at $($th.X),$($th.Y))"
+                }
+                '5a' {  # the same, plain click on the thumbnail of B1, which is the active window
+                    Set-TestWindow $wins.B1 $prim; Set-TestWindow $wins.B2 $prim; [void][TP]::Front($wins.B1); Settle 400
+                    $b = Btn $other 'TPTestB'; Send-Click $b.X $b.Y -Alt; Settle 1200
+                    $th = Thumb 'Taskbar Pull test B1' $b 0 2; Send-Click $th.X $th.Y; Settle
+                    $st = Get-WinState $wins.B1
+                    Result $c ($st.Screen -eq $other.Dev -and $st.State -ne 'minimized') "B1: $($st.State) on $($st.Screen) fg=$($st.Foreground) (thumbnail at $($th.X),$($th.Y))"
+                }
+                '5b' {  # the active window is its app's only one: its thumbnail opens by pointing at the button, Alt+click on it
+                    Set-TestWindow $wins.A $prim 'normal'; [void][TP]::Front($wins.A); Settle 400
+                    $th = Open-Thumb 'Taskbar Pull test A' 'TPTestA'; Send-Click $th.X $th.Y -Alt; Settle
+                    $st = Get-WinState $wins.A
+                    Result $c ($st.Screen -eq $other.Dev -and $st.State -ne 'minimized') "A: $($st.State) on $($st.Screen) fg=$($st.Foreground) (thumbnail at $($th.X),$($th.Y))"
+                }
+                { $_ -in '5c', '5d' } {  # Alt+click on the x of a thumbnail: C closes, and M, active before (5c) or brought forward by Windows instead of C (5d), is not moved
+                    $wins.C = Start-TestWindow 'TPTestC' 'Taskbar Pull test C'
+                    Set-TestWindow $wins.C $prim; Set-TestWindow $wins.M $prim; [void][TP]::Front($wins.C); [void][TP]::Front($wins.M)
+                    if ($c -eq '5d') { [void][TP]::Front($wins.C) }
+                    Settle 400; $before = Get-WinState $wins.M
+                    $th = Open-Thumb 'Taskbar Pull test C' 'TPTestC'; Send-Point $th.CloseX $th.CloseY; Settle 400
+                    Send-Click $th.CloseX $th.CloseY -Alt; Settle 1200
+                    $st = Get-WinState $wins.M; $closed = -not [TP]::IsWindow($wins.C)
+                    Result $c ($closed -and $st.Rect -eq $before.Rect) "C closed: $closed; M: $($st.State) on $($st.Screen) [$($st.Rect)], before [$($before.Rect)] fg=$($st.Foreground) (x at $($th.CloseX),$($th.CloseY))"
+                    if (-not $closed) { [void][TP]::PostMessage($wins.C, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }
+                    $wins.Remove('C')
                 }
                 '5e' {  # plain click opens the flyout, then Alt+click directly on B1's thumbnail
                     Set-TestWindow $wins.B1 $prim; Set-TestWindow $wins.B2 $prim; [void][TP]::Front($wins.M); Settle 400
                     $b = Btn $other 'TPTestB'; Send-Click $b.X $b.Y; Settle 1200
-                    $th = Find-Thumbnail 'Taskbar Pull test B1'
-                    if (-not $th) { $th = Get-ThumbPoint $b $other 0 2 }
-                    Send-Click $th.X $th.Y -Alt; Settle
+                    $th = Thumb 'Taskbar Pull test B1' $b 0 2; Send-Click $th.X $th.Y -Alt; Settle
                     $st = Get-WinState $wins.B1
                     Result $c ($st.Screen -eq $other.Dev -and $st.State -ne 'minimized') "B1: $($st.State) on $($st.Screen) fg=$($st.Foreground)"
                 }
@@ -124,7 +160,7 @@ try {
                     $r = [TP]::Rect($wins.A); $before = Get-WinState $wins.A
                     Send-Click ($r[0] + 300) ($r[1] + 300) -Alt; Settle
                     $st = Get-WinState $wins.A
-                    Result $c ($st.Rect -eq $before.Rect -and $st.Screen -eq $prim.Dev) "A stayed at [$($st.Rect)]"
+                    Result $c ($st.Rect -eq $before.Rect -and $st.Screen -eq $prim.Dev) "A at [$($st.Rect)], before [$($before.Rect)]"
                 }
                 '8' {   # window with a classic menu bar: moved, and not left in menu mode
                     Set-TestWindow $wins.M $prim 'normal'; [void][TP]::Front($wins.A); Settle 400

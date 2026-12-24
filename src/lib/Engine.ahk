@@ -18,6 +18,9 @@ global WinEventCb := 0, Hooks := []
 ; another app's prompt in front during a request (an unlock prompt, for example): the request is kept
 ; until PromptMs after the last click or key in it; once it closes, its window has PromptGoneMs to come forward
 global PromptMs := 30000, PromptGoneMs := 5000
+; the window that was active before the click, when it is the one picked, is in front again a few ms after the
+; mouse button is released: PickMs is the limit. The thumbnails close by themselves 0.4 s after the mouse leaves them
+global PickMs := 300
 ; windows moved to another screen (window handle -> where they were and where they were put), so that a
 ; window sent back gets its old rectangle again; at most MovedMax windows, windows that are gone are dropped
 global MovedWins := Map(), MovedMax := 32, MovedSeq := 0
@@ -103,10 +106,9 @@ OnClick() {
     PM()
     pt := Buffer(8, 0)
     DllCall("GetCursorPos", "ptr", pt)
-    if TouchAlsoMouse(NumGet(pt, 0, "int"), NumGet(pt, 4, "int"))
-        return
-    hw := DllCall("WindowFromPoint", "int64", NumGet(pt, 0, "int64"), "ptr")
-    ClickAt(NumGet(pt, 0, "int"), NumGet(pt, 4, "int"), hw ? DllCall("GetAncestor", "ptr", hw, "uint", 2, "ptr") : 0, AltDown())
+    x := NumGet(pt, 0, "int"), y := NumGet(pt, 4, "int")
+    if !TouchAlsoMouse(x, y)
+        ClickAt(x, y, RootAt(x, y), AltDown())
 }
 
 ; a click at (x, y) on the top-level window root (from OnClick; the code-only tests call it directly)
@@ -133,41 +135,46 @@ ClickAt(x, y, root, alt) {
         if (zone = "flyout")
             Armed.flyout := true
         Log("flyout", Format("plain click at ({},{}) on [{}] while armed: request kept", x, y, cls))
+        PickStart(Armed, x, y, cls, ClickOrigin(cls))
     } else
         Log("plain", Format("plain click at ({},{}) on [{}] on screen {}: normal Windows behaviour, nothing done"
             , x, y, cls, mon ? mon.name : "?"))
 }
 
 ClickZone(root, cls) {
-    if (cls = "Shell_TrayWnd" || cls = "Shell_SecondaryTrayWnd")
+    if IsBar(cls)
         return "taskbar"
-    if (cls = "TaskListThumbnailWnd" || cls = "NotifyIconOverflowWindow" || cls = "TopLevelWindowForOverflowXamlIsland")
-        return "flyout"
-    if (cls = "XamlExplorerHostIslandWindow" && !IsSwitcher(root))     ; thumbnail flyout host (untitled, covers the screen)
+    if (cls = "NotifyIconOverflowWindow" || cls = "TopLevelWindowForOverflowXamlIsland" || (IsThumbs(cls) && !IsSwitcher(root)))
         return "flyout"
     if (cls = "Windows.UI.Core.CoreWindow" && ShellExes.Has(StrLower(ExeName(PidOf(root)))))
         return "flyout"
     return ""
 }
 
-; A tap is recognized on release. Capture the old window on contact, before Explorer acts.
-ClickOrigin() {
+; The state before a click or tap on a window of class cls. A tap is recognized on release: this is captured
+; on contact, before Explorer acts.
+ClickOrigin(cls := "") {
+    global LastFg
     fg := DllCall("GetForegroundWindow", "ptr")
-    before := IsRealWin(fg) ? fg : (DllCall("IsWindow", "ptr", LastFg) ? LastFg : 0)
-    return {fg: fg, before: before, beforeMon: before ? MonOfWin(before) : 0, beforeIconic: before ? IsIconic(before) : 0}
+    if IsRealWin(fg)
+        LastFg := fg
+    before := DllCall("IsWindow", "ptr", LastFg) ? LastFg : 0
+    return {fg: fg, before: before, beforeMon: before ? MonOfWin(before) : 0, beforeIconic: before ? IsIconic(before) : 0
+        , wins: IsThumbs(cls) ? TaskWindows() : []}
 }
 
 Arm(kind, x, y, mon, cls, origin := 0) {
     global Armed
-    old := origin ? origin : ClickOrigin()
+    old := origin ? origin : ClickOrigin(cls)
     before := old.before, fg := old.fg
     Armed := {kind: kind, x: x, y: y, mon: mon, t0: A_TickCount, until: A_TickCount + S.ArmMs, before: before
         , beforeMon: old.beforeMon, beforeIconic: old.beforeIconic, done: false, pending: 0
         , prompt: 0, promptInput: 0, promptGone: 0, prompts0: PromptWindows()
-        , fg: fg, flyout: ClickZone(fg, WinCls(fg)) = "flyout", fgWatch: true}
+        , fg: fg, flyout: ClickZone(fg, WinCls(fg)) = "flyout", fgWatch: true, pick: 0, wins: []}
     Log("trigger", Format("{} at ({},{}) on [{}] -> target screen {} | active window: {}"
         , origin ? "touch tap" : kind " click", x, y, cls, MonDesc(mon), before ? WinDesc(before) " on " MonName(Armed.beforeMon) : "none"))
     SetTimer(ArmTick, 100)
+    PickStart(Armed, x, y, cls, old)
 }
 
 ArmTick() {
@@ -203,6 +210,56 @@ WatchFg(a) {
         a.pending := fg
         SetTimer(DecideFg, -120)
     }
+}
+
+; The window that was active before the click can be the one that is picked. A click on its button minimizes it
+; (Toggled), but a click on its thumbnail brings it forward again, and so does a click on its button while the
+; desktop or a taskbar is in front. No window event tells that from its coming back by itself when the thumbnails
+; close, so PickTick looks which window is in front until shortly after the click.
+PickStart(a, x, y, cls, old) {
+    a.wins := old.wins, a.pick := 0, thumbs := IsThumbs(cls), front := WinCls(old.fg)
+    if (!a.before || a.beforeIconic)
+        return
+    if (thumbs || (IsBar(cls) && (IsBar(front) || front = "Progman" || front = "WorkerW") && TouchButton(RootAt(x, y), x, y))) {
+        a.pick := {x: x, y: y, at: A_TickCount, thumbs: thumbs}
+        SetTimer(PickTick, 15)
+    }
+}
+
+PickTick(now := 0) {
+    a := Armed
+    if !(IsObject(a) && a.pick && !a.done) {
+        SetTimer(PickTick, 0)
+        return
+    }
+    p := a.pick
+    if !now                 ; the code-only tests say what they want it to see
+        now := PickNow(p)
+    if now.down
+        p.at := A_TickCount
+    else if (A_TickCount - p.at > PickMs)
+        a.pick := 0
+    else if (now.fg = a.before && !now.thumbs) {
+        a.pick := 0
+        if !ClosedOne(a) {
+            a.done := true
+            Pull(a, a.before, "active window (" (p.thumbs ? "thumbnail" : "button") ")")
+        }
+    }
+}
+
+; the window in front, whether the thumbnails still cover the point of the click, whether a mouse button is down
+PickNow(p) => {fg: DllCall("GetForegroundWindow", "ptr"), thumbs: p.thumbs && IsThumbs(WinCls(RootAt(p.x, p.y)))
+    , down: DllCall("GetAsyncKeyState", "int", 1, "short") < 0 || DllCall("GetAsyncKeyState", "int", 2, "short") < 0}
+
+; A click on the x of a thumbnail closes that window, and Windows brings another one forward, which was not picked
+ClosedOne(a) {
+    for w in a.wins
+        if !IsRealWin(w) {
+            Log("armed", "a window closed (the x on its thumbnail): the window in front now was not picked and is not moved")
+            return true
+        }
+    return false
 }
 
 ; A click in another app's prompt (an unlock prompt, for example) that came forward after the request
@@ -375,7 +432,7 @@ OnWinEvent(hHook, event, hwnd, idObject, idChild, thread, time) {
         if (!IsObject(Armed) || Armed.done)
             return
         if IsSwitcher(hwnd) {
-            Disarm("Alt+Tab / Task View opened")
+            Disarm("Alt+Tab, Task View or Snap Assist opened")
             return
         }
         if !real {
@@ -417,6 +474,10 @@ DecideFg() {
     a := Armed
     if (a.before && !a.beforeIconic && IsIconic(a.before)) {
         Toggled(a.before)
+        return
+    }
+    if ClosedOne(a) {
+        a.pending := 0
         return
     }
     a.done := true
@@ -814,6 +875,16 @@ ScreensDesc() {
 }
 
 ; ---------------------------------------------------------------- window helpers
+; the top-level window at a point of the screen
+RootAt(x, y) {
+    h := DllCall("WindowFromPoint", "int64", (y << 32) | (x & 0xFFFFFFFF), "ptr")
+    return h ? DllCall("GetAncestor", "ptr", h, "uint", 2, "ptr") : 0
+}
+
+; window classes: a taskbar; its thumbnails (on Windows 11 a class that a switcher can have too, see IsSwitcher)
+IsBar(cls) => cls = "Shell_TrayWnd" || cls = "Shell_SecondaryTrayWnd"
+IsThumbs(cls) => cls = "TaskListThumbnailWnd" || cls = "XamlExplorerHostIslandWindow"
+
 IsRealWin(h) {
     if (!h || !DllCall("IsWindow", "ptr", h) || !DllCall("IsWindowVisible", "ptr", h))
         return false
@@ -827,6 +898,16 @@ IsRealWin(h) {
     if Cloaked(h)
         return false
     return !ShellExes.Has(StrLower(ExeName(PidOf(h))))
+}
+
+; the windows that have a button on the taskbar right now, minimized ones included
+TaskWindows() {
+    list := []
+    for w in WinGetList()
+        if (IsRealWin(w) && (!DllCall("GetWindow", "ptr", w, "uint", 4, "ptr")                ; no owner, or WS_EX_APPWINDOW
+            || DllCall("GetWindowLongPtrW", "ptr", w, "int", -20, "ptr") & 0x40000))
+            list.Push(w)
+    return list
 }
 
 ; another app's prompt that floats above everything (an unlock prompt, for example): a visible
@@ -857,11 +938,7 @@ IsSwitcher(h) {
     c := WinCls(h)
     if (c = "MultitaskingViewFrame" || c = "TaskSwitcherWnd")
         return true
-    if (c = "XamlExplorerHostIslandWindow") {
-        t := WinTitle(h)     ; Alt+Tab and Task View are titled; the taskbar thumbnail flyout is not
-        return (t = "Task Switching" || t = "Task View" || InStr(t, "tâche") || InStr(t, "Task"))
-    }
-    return false
+    return c = "XamlExplorerHostIslandWindow" && WinTitle(h) != ""     ; Alt+Tab, Task View and Snap Assist have a title, the thumbnails have none
 }
 
 Cloaked(h) {
