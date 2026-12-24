@@ -148,7 +148,12 @@ if (!$SkipInstaller) {
     }
     if (Get-Command winget -ErrorAction SilentlyContinue) {
         $v = winget validate --manifest $wdir --disable-interactivity 2>&1 | Out-String
+        $code = $LASTEXITCODE
         Write-Host "winget validate: $($v.Trim())"
+        if ($code -eq -1978335191) { throw 'winget does not accept the manifests' }
+        # A winget older than the manifests' schema version only warns, with an exit code of its own
+        # (-1978335192): cleared here, or the GitHub build step would end as failed
+        $global:LASTEXITCODE = 0
     }
 }
 
