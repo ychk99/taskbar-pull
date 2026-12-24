@@ -184,6 +184,17 @@ and Windows Server 2022, whose taskbar is the one of Windows 10.
   the mouse button is released, and the thumbnails are gone 4 to 9 ms later. The limits in the engine (PickMs,
   PickHoldMs) come from these.
 
+### The finished version, in everyday use on PC 1
+
+In place since 24 Dec 2026, running with administrator rights, with the settings it had before.
+
+- The first window it moved, a maximized one, went from the 2560x1440 screen at 150 % to the 3840x2160 one at
+  200 % in 110 ms, fully on it.
+- Just before that, the first build had sent a maximized window to the other screen and back: on each screen it
+  had exactly the restore rectangle of the time before.
+- The log of 1.1.1 on that PC shows the fault behind A5 four times on 24 Dec, while the PC was short of memory.
+  Each time the request was already over, so no click was lost.
+
 ### A first build, on the test PCs
 
 This build had the same size and place after a round trip, but not yet the corrections for snapped windows, windows
