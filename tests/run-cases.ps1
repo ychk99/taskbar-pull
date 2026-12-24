@@ -3,12 +3,14 @@
   Writes a transcript to -Out. Waits (up to -WaitMin minutes) for the user to be idle >= 2 min with no
   game or full-screen app in front, stops the user's own "Taskbar Pull" task for the burst and starts
   it again afterwards. Aborts at once if the user touches mouse/keyboard during a burst.
+  -SlowDiskMs 2500 tests a copy of the app for which each write of its log takes that long, as on a PC whose disk is busy.
 #>
 param(
     [Parameter(Mandatory)] [string]$AppDir,
     [string[]]$Cases = @('1', '2', '3', '4a', '4b', '4c', '4d', '5', '5a', '5b', '5c', '5d', '5e', '6', '7', '8', 'P', 'P2', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'G1', 'G2', 'T'),
     [string]$Out,
     [int]$WaitMin = 90,
+    [int]$SlowDiskMs,
     [switch]$NoUserInstance
 )
 $Cases = @($Cases -split ',' | Where-Object { $_ })
@@ -21,6 +23,13 @@ New-Item -ItemType Directory -Force $TestDir | Out-Null
 Copy-Item "$PSScriptRoot\tpwin.ahk" $TestDir -Force
 foreach ($n in 'TPTestA', 'TPTestB', 'TPTestC', 'TPTestM', 'TPTestF') { Copy-Item "$AppDir\TaskbarPull.exe" "$TestDir\$n.exe" -Force }
 $Profile = Join-Path $TestDir 'profile'
+if ($SlowDiskMs) {
+    $slow = Join-Path $TestDir 'slow-disk'; New-Item -ItemType Directory -Force $slow | Out-Null; Copy-Item "$AppDir\*" $slow -Recurse -Force
+    $f = "$slow\lib\Log.ahk"; $txt = [IO.File]::ReadAllText($f); $new = $txt.Replace('FileAppend(', 'SlowAppend(')
+    if ($new -eq $txt) { throw 'no write to slow down in lib\Log.ahk: not testing' }
+    $new += "`nSlowAppend(text, file, enc) {`n    DllCall(`"Sleep`", `"uint`", $SlowDiskMs)      `; nothing else runs meanwhile, as in a write that waits for the disk`n    FileAppend(text, file, enc)`n}`n"
+    [IO.File]::WriteAllText($f, $new, (New-Object System.Text.UTF8Encoding $true)); $AppDir = $slow
+}
 
 # ---- wait until it is safe
 $deadline = (Get-Date).AddMinutes($WaitMin)
@@ -263,7 +272,7 @@ try {
                     [void][TP]::PostMessage($wins.F, 0x10, [IntPtr]::Zero, [IntPtr]::Zero); $wins.Remove('F')
                 }
                 'T' {   # tray menu: Enabled off -> Alt+click does nothing; on again -> works
-                    $main = [TP]::Windows('AutoHotkey', $null) | Where-Object { [TP]::Text($_) -like "*\TaskbarPull.ahk - AutoHotkey*" } | Where-Object { $p = [uint32]0; [void][TP]::GetWindowThreadProcessId($_, [ref]$p); (Get-Process -Id $p).Path -like "$AppDir*" } | Select-Object -First 1
+                    $main = Get-AppWindow
                     function Toggle-Tray {
                         [TP]::SetCursorPos($cursor0[0], $cursor0[1]) | Out-Null
                         [void][TP]::PostMessage($main, 0x404, [IntPtr]0x404, [IntPtr]0x205); Start-Sleep -Milliseconds 700   # AHK_NOTIFYICON, WM_RBUTTONUP

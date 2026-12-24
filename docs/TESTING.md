@@ -26,7 +26,9 @@ powershell -File tests\run-ui.ps1      -AppDir dist\stage\TaskbarPull -Steps Fir
   run while nobody uses the PC:
   `tests\harness.ps1` waits until the PC has been idle for 2 minutes, is unlocked with no screen saver
   running, and has no game or full-screen app in front, and aborts a burst as soon as real input
-  arrives. They use their own test windows (renamed
+  arrives. A click or tap goes to a taskbar, its thumbnails, the desktop or a window of the tests, never to
+  a window of another app: what is at its place is looked up just before it, and the case fails without a
+  click when it is something else. They use their own test windows (renamed
   copies of the AutoHotkey interpreter running `tests\tpwin.ahk`, so each has its own taskbar button,
   found through UI Automation), run the app under test with `APPDATA` and `LOCALAPPDATA` pointed at a
   test profile, ask the PC's own Taskbar Pull to exit first and start it again at the end (through its
@@ -61,7 +63,8 @@ powershell -File tests\run-ui.ps1      -AppDir dist\stage\TaskbarPull -Steps Fir
 | T | Tray menu: Enabled off, Alt+click does nothing; on again, it works |
 
 Each case starts with a click on the desktop where no window covers it, which ends a request that the case
-before it may have left open (it waits 9 seconds instead when windows cover the desktop on every screen).
+before it may have left open (it waits 9 seconds instead when windows cover the desktop on every screen;
+4c and F4 then put the desktop in front without a click).
 The clicks are as quick as a tap on a touchpad: the button is released right after it was pressed.
 
 The taps go to a virtual touchscreen that the harness adds while it runs (CreateSyntheticPointerDevice), the

@@ -50,7 +50,7 @@ Main() {
     for c in [["M1", CaseMax, "plain"], ["M2", CaseMax, "pm2"], ["M3", CaseMax, "keep"], ["M4", CaseMinMax, "keep"]
             , ["N1", CaseNormal, false], ["N2", CaseNormal, true], ["O1", CaseOverhang, ""]
             , ["P1", CasePrompt, "foreground"], ["P2", CasePrompt, "restored"], ["P3", CasePromptOld, ""], ["P4", CasePromptUnused, ""]
-            , ["P5", CasePromptNew, ""], ["A1", CasePicked, ""], ["A2", CaseNotPicked, ""], ["A3", CasePickedBar, ""], ["A4", CaseClosed, ""], ["A5", CaseEarly, ""]
+            , ["P5", CasePromptNew, ""], ["A1", CasePicked, ""], ["A2", CaseNotPicked, ""], ["A3", CasePickedBar, ""], ["A4", CaseClosed, ""], ["A5", CaseEarly, ""], ["A6", CaseStalled, ""]
             , ["R1", CaseMapping, ""], ["R2", CaseRoundTrips, ""], ["R3", CaseTooTall, ""]
             , ["R4", CaseResized, ""], ["R5", CaseWorkArea, ""], ["R6", CaseMaxTrips, ""], ["R7", CaseMinTrips, ""]
             , ["R8", CaseBeyondEdge, ""], ["R9", CaseSnapped, ""], ["R10", CaseEdges, ""]] {
@@ -299,6 +299,34 @@ CaseEarly(c, *) {
         Disarm()
     }
     Result(c, !bad, LTrim(note, " |") " | engine: " Tail(LastLog("move")))
+    Close(a)
+}
+
+; A6: a PC that is out of memory can keep the engine waiting for longer than a request lasts, here while the request
+; is written down (the name of the target screen is read for the log) and again while it is open. It still gets its whole
+; time after that, and ends when that is over.
+CaseStalled(c, *) {
+    a := StartWin(c, "plain", "noactivate,bottom"), saved := S.ArmMs, S.ArmMs := 1500
+    PlaceNormal(a, Src)
+    ask() {
+        n := 0, m := Tgt.Clone()
+        m.DefineProp("hwid", {get: (*) => (n++ ? 0 : DllCall("Sleep", "uint", 2500), Tgt.hwid)})
+        %"Arm"%("plain", Tgt.work.l + 9, Tgt.work.t + 9, m, "Shell_SecondaryTrayWnd", {fg: 0, front: "", before: 0, beforeMon: 0, beforeIconic: false, wins: []})
+        Armed.fgWatch := false
+        Sleep(300)
+        return IsObject(Armed)
+    }
+    try {
+        k1 := ask()
+        DllCall("Sleep", "uint", 2500), Sleep(300)
+        k2 := IsObject(Armed)
+        OnWinEvent(0, 3, a, 0, 0, 0, 0), Sleep(600)
+        st := State(a), line := LastLog("move")
+        k3 := ask(), Sleep(2000)
+        k4 := !IsObject(Armed) && InStr(LastLog("cancel"), "no window came forward")
+        Result(c, k1 && k2 && st.mon = Tgt.h && k3 && k4, Format("open after a stall of 2.5 s at the click: {}, and after another one: {} | the window that came forward then: {} | a second request: open {}, ended by itself {} | engine: {}"
+            , k1, k2, st.desc, k3, k4 ? 1 : 0, Tail(line)))
+    } finally S.ArmMs := saved
     Close(a)
 }
 
@@ -651,6 +679,7 @@ State(h) {
 Dpi(m) => Round(m.scale * 96 / 100)
 
 LastLog(kind) {
+    try %"LogWrite"%()          ; the engine writes its log in quiet moments: now (1.1.1 writes each line at once)
     f := LogPath(), last := ""
     if FileExist(f)
         loop read f, "UTF-8"

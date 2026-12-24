@@ -172,7 +172,7 @@ Arm(kind, x, y, mon, cls, origin := 0) {
     global Armed
     old := origin ? origin : ClickOrigin(cls)
     before := old.before, fg := old.fg
-    a := {kind: kind, x: x, y: y, mon: mon, t0: A_TickCount, until: A_TickCount + S.ArmMs, before: before
+    a := {kind: kind, x: x, y: y, mon: mon, t0: A_TickCount, until: A_TickCount + S.ArmMs, tick: A_TickCount, before: before
         , beforeMon: old.beforeMon, beforeIconic: old.beforeIconic, done: false, pending: 0
         , prompt: 0, promptInput: 0, promptGone: 0, prompts0: Map()
         , fg: fg, flyout: IsThumbs(cls) || ClickZone(fg, WinCls(fg)) = "flyout", fgWatch: true, pick: 0, wins: old.wins}
@@ -195,6 +195,9 @@ ArmTick() {
     }
     if a.done
         return
+    if ((late := A_TickCount - a.tick) > 1000)      ; the PC kept this app waiting: that time does not count
+        a.until += late
+    a.tick := A_TickCount
     if a.fgWatch
         WatchFg(a)
     if a.prompt

@@ -47,6 +47,9 @@ public static class TP {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint ms, out IntPtr r);
+  // sends a message to a window of another program and waits for its answer, for up to 20 s
+  public static void Ask(IntPtr h, uint m) { IntPtr r; SendMessageTimeout(h, m, IntPtr.Zero, IntPtr.Zero, 0, 20000, out r); }
   [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint f);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   public delegate bool EnumProc(IntPtr h, IntPtr l);
@@ -378,7 +381,14 @@ function Stop-App {
         Start-Process "$AppDir\TaskbarPull.exe" -ArgumentList "`"$AppDir\TaskbarPull.ahk`"", '/quit' -Wait
     }
 }
+# the main window of the app under test, hidden like every AutoHotkey main window
+function Get-AppWindow {
+    [TP]::Windows('AutoHotkey', $null) | Where-Object { [TP]::Text($_) -like '*\TaskbarPull.ahk - AutoHotkey*' } | Where-Object {
+        $p = [uint32]0; [void][TP]::GetWindowThreadProcessId($_, [ref]$p); (Get-Process -Id $p -ErrorAction SilentlyContinue).Path -like "$AppDir*" } | Select-Object -First 1
+}
 function Get-AppLog([string]$Profile) {
+    # the app writes its log in quiet moments: MSG_LOG (TaskbarPull.ahk) makes it write now
+    $w = Get-AppWindow; if ($w) { [TP]::Ask($w, 0x8003) }
     $f = Get-ChildItem "$Profile\Local\Taskbar Pull\logs\taskbar-pull-*.log" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1
     if (-not $f) { return @() }
     # the app may be adding a line at this moment: try again for up to a second

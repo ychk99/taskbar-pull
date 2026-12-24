@@ -65,6 +65,7 @@ ToggleEnabled() {
 }
 
 OpenLogFolder() {
+    LogWrite()
     try DirCreate(LogDir())
     Run('explorer.exe "' RealPath(LogDir()) '"')
 }
