@@ -20,7 +20,7 @@ global WinEventCb := 0, Hooks := []
 global PromptMs := 30000, PromptGoneMs := 5000
 ; the window that was active before the click, when it is the one picked, is in front again a few ms after the
 ; mouse button is released: PickMs is the limit. The thumbnails close by themselves 0.4 s after the mouse leaves them
-global PickMs := 300
+global PickMs := 300, AppButtonAt := TouchButton      ; (root, x, y): is the point on an app button of the taskbar?
 ; windows moved to another screen (window handle -> where they were and where they were put), so that a
 ; window sent back gets its old rectangle again; at most MovedMax windows, windows that are gone are dropped
 global MovedWins := Map(), MovedMax := 32, MovedSeq := 0
@@ -220,8 +220,8 @@ PickStart(a, x, y, cls, old) {
     a.wins := old.wins, a.pick := 0, thumbs := IsThumbs(cls), front := WinCls(old.fg)
     if (!a.before || a.beforeIconic)
         return
-    if (thumbs || (IsBar(cls) && (IsBar(front) || front = "Progman" || front = "WorkerW") && TouchButton(RootAt(x, y), x, y))) {
-        a.pick := {x: x, y: y, at: A_TickCount, thumbs: thumbs}
+    if (thumbs || (IsBar(cls) && (IsBar(front) || front = "Progman" || front = "WorkerW") && AppButtonAt(RootAt(x, y), x, y))) {
+        a.pick := {x: x, y: y, at: A_TickCount, thumbs: thumbs, cls: cls, mouse: a.kind != "touch", off: false}
         SetTimer(PickTick, 15)
     }
 }
@@ -236,8 +236,8 @@ PickTick(now := 0) {
     if !now                 ; the code-only tests say what they want it to see
         now := PickNow(p)
     if now.down
-        p.at := A_TickCount
-    else if (A_TickCount - p.at > PickMs)
+        p.at := A_TickCount, p.off := now.off
+    else if (p.off || A_TickCount - p.at > PickMs)      ; let go somewhere else, or too late
         a.pick := 0
     else if (now.fg = a.before && !now.thumbs) {
         a.pick := 0
@@ -248,9 +248,14 @@ PickTick(now := 0) {
     }
 }
 
-; the window in front, whether the thumbnails still cover the point of the click, whether a mouse button is down
-PickNow(p) => {fg: DllCall("GetForegroundWindow", "ptr"), thumbs: p.thumbs && IsThumbs(WinCls(RootAt(p.x, p.y)))
-    , down: DllCall("GetAsyncKeyState", "int", 1, "short") < 0 || DllCall("GetAsyncKeyState", "int", 2, "short") < 0}
+; the window in front, whether the thumbnails still cover the point of the click, whether a mouse button is down,
+; and whether the mouse has left the clicked window with the button down
+PickNow(p) {
+    down := DllCall("GetAsyncKeyState", "int", 1, "short") < 0 || DllCall("GetAsyncKeyState", "int", 2, "short") < 0
+    DllCall("GetCursorPos", "ptr", pt := Buffer(8, 0))
+    return {fg: DllCall("GetForegroundWindow", "ptr"), thumbs: p.thumbs && IsThumbs(WinCls(RootAt(p.x, p.y))), down: down
+        , off: down && p.mouse && WinCls(RootAt(NumGet(pt, 0, "int"), NumGet(pt, 4, "int"))) != p.cls}
+}
 
 ; A click on the x of a thumbnail closes that window, and Windows brings another one forward, which was not picked
 ClosedOne(a) {

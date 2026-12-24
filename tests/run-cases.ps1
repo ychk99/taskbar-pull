@@ -69,6 +69,8 @@ try {
         if (-not (Test-NoUserInput)) { HLog 'ABORT: user input detected during the burst'; break }
         $fgNow = Get-ForegroundInfo
         if (($GameExes -contains $fgNow.Exe) -or ($fgNow.Full -and $fgNow.Exe -notlike 'TPTest*' -and $fgNow.Exe -ne 'explorer.exe')) { HLog "ABORT: $($fgNow.Exe) full-screen/game in front"; break }
+        # each case starts with no request open from the one before it
+        if (-not (Click-Desktop) -and $c -ne $Cases[0]) { Start-Sleep 9 }
         $t = Get-Date
         try {
             switch ($c) {
@@ -104,7 +106,7 @@ try {
                 }
                 { $_ -in '4c', '4d' } {  # the desktop (4c) or a taskbar (4d) in front: a click on the button of the window used last does not minimize it
                     Set-TestWindow $wins.A $prim 'normal'; [void][TP]::Front($wins.A); Settle 400
-                    [void][TP]::Front($(if ($c -eq '4c') { [TP]::FindWindow('Progman', $null) } else { $other.Taskbar })); Settle 600
+                    if ($c -eq '4c') { [void](Click-Desktop) } else { [void][TP]::Front($other.Taskbar) }; Settle 600
                     $front = [TP]::Cls([TP]::GetForegroundWindow())
                     $b = Btn $other 'TPTestA'; Send-Click $b.X $b.Y -Alt; Settle
                     $st = Get-WinState $wins.A

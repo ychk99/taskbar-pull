@@ -18,6 +18,7 @@
 global ResFile := A_Args[1], TestDir := A_Args[2]
 global Only := A_Args.Length >= 3 ? A_Args[3] : "", Opts := "noactivate,bottom" (A_Args.Length >= 4 && A_Args[4] = "visible" ? "" : ",cloak")
 global Src := 0, Tgt := 0, Pids := [], Passed := 0, Failed := 0, Summary := "", OnButton := false
+AppButtonAt := (*) => OnButton                                   ; case A3 says whether the click was on an app button
 EnvSet("LOCALAPPDATA", TestDir "\profile-" A_Now "\Local")       ; a fresh engine log for each run
 EngineInit()
 S := SettingsDefaults()
@@ -211,16 +212,19 @@ CasePicked(c, *) {
     Close(a), Close(b)
 }
 
-; A2: not moved when it comes back by itself: later than PickMs after the mouse button was released, or because
-; the click closed a window (the x on its thumbnail); nor when another window came forward or it was minimized before
+; A2: not moved when it comes back by itself: later than PickMs after the mouse button was released, after it was
+; released away from the thumbnails, or because the click closed a window (the x on its thumbnail); nor when
+; another window came forward or it was minimized before
 CaseNotPicked(c, *) {
     a := StartWin(c "A", "plain", "noactivate,bottom"), b := StartWin(c "B", "plain", "noactivate,bottom")
     PlaceNormal(a, Src), PlaceNormal(b, Src)
     note := "", bad := 0
-    for how in ["too late", "a window closed", "another window", "minimized before"] {
+    for how in ["too late", "released elsewhere", "a window closed", "another window", "minimized before"] {
         Pick("TaskListThumbnailWnd", a, a, [a, b], how = "minimized before")
         if (how = "too late")
             Armed.pick.at -= PickMs + 100, See(a, true)
+        else if (how = "released elsewhere")
+            See(0, true, true), See(0, true, true, true)
         else if (how = "a window closed")
             Show(b, 0), Sleep(100)
         else if (how = "another window")
@@ -597,13 +601,12 @@ StartRequest() {
 
 ; a request for the target screen, from a click on a window of class cls while front was in front, a was the active
 ; window and wins had taskbar buttons; what the engine sees after it: the window in front, whether the thumbnails
-; are there, whether a mouse button is down; whether the click was on an app button (lib\Touch.ahk tells the app)
+; are there, whether a mouse button is down, and with the mouse somewhere else
 Pick(cls, front, a, wins, iconic := false) {
     %"Arm"%("plain", Tgt.work.l + 9, Tgt.work.t + 9, Tgt, cls, {fg: front, before: a, beforeMon: Src.h, beforeIconic: iconic, wins: wins})
     Armed.fgWatch := false
 }
-See(front, thumbs := false, down := false) => %"PickTick"%({fg: front, thumbs: thumbs, down: down})
-TouchButton(*) => OnButton
+See(front, thumbs := false, down := false, off := false) => %"PickTick"%({fg: front, thumbs: thumbs, down: down, off: off})
 
 PlacePrompt(p) => DllCall("SetWindowPos", "ptr", p, "ptr", 0, "int", Src.work.l + 40, "int", Src.work.t + 40, "int", 0, "int", 0, "uint", 0x15)
 PromptPt(p) => (r := WinRect(p), {x: (r.l + r.r) // 2, y: (r.t + r.b) // 2})

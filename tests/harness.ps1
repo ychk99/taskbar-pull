@@ -109,6 +109,9 @@ public static class TP {
   public static uint IdleMs() { var i = new LASTINPUTINFO(); i.cb = Marshal.SizeOf(i); GetLastInputInfo(ref i); return GetTickCount() - i.dwTime; }
   public static uint LastInputTick() { var i = new LASTINPUTINFO(); i.cb = Marshal.SizeOf(i); GetLastInputInfo(ref i); return i.dwTime; }
   public static int[] Cursor() { POINT p; GetCursorPos(out p); return new int[] { p.x, p.y }; }
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
+  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint f);
+  public static IntPtr RootAt(int x, int y) { POINT p; p.x = x; p.y = y; return GetAncestor(WindowFromPoint(p), 2); }
   public static int[] Rect(IntPtr h) { RECT r; GetWindowRect(h, out r); return new int[] { r.l, r.t, r.r, r.b }; }
   public static string Text(IntPtr h) { var s = new StringBuilder(512); GetWindowText(h, s, 512); return s.ToString(); }
   public static string Cls(IntPtr h) { var s = new StringBuilder(256); GetClassName(h, s, 256); return s.ToString(); }
@@ -244,6 +247,20 @@ function Send-Point([int]$x, [int]$y) {
     [void][TP]::SetCursorPos($x - 6, $y)
     foreach ($i in 1..6) { [TP]::Move(1, 0); Start-Sleep -Milliseconds 30 }
     [void][TP]::SetCursorPos($x, $y); [TP]::Move(1, 0); [TP]::Move(-1, 0)
+}
+
+# clicks the desktop where no window covers it: the desktop is in front then, and a request still open in the app
+# under test ends. False when windows cover the desktop on every screen
+function Click-Desktop {
+    foreach ($s in Get-Screens) {
+        $w = $s.Work; $k = [TP]::Dpi($s.Mon) / 96.0
+        for ($y = $w[3] - 40 * $k; $y -gt $w[1]; $y -= 60 * $k) {
+            for ($x = $w[2] - 40 * $k; $x -gt $w[0]; $x -= 120 * $k) {
+                if ([TP]::Cls([TP]::RootAt($x, $y)) -in 'Progman', 'WorkerW') { Send-Click $x $y; Start-Sleep -Milliseconds 150; return $true }
+            }
+        }
+    }
+    $false
 }
 
 # ---------------------------------------------------------------- test windows
