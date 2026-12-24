@@ -11,12 +11,9 @@ All notable changes to Taskbar Pull. Versions follow [Semantic Versioning](https
 - A window keeps its shape on a screen of another shape. If it is too big for that screen, it is
   made smaller there without being stretched or squeezed, and a window in a corner or against an
   edge of the screen is in the same place on the new screen.
-- A window snapped to a part of the screen moves with the size it has there. Before, it went back to
-  the size it had before you snapped it.
-
-## 1.1.1 - 2026-12-17
-
-### Fixed
+- A window snapped to a part of the screen, a half for example, takes the same part of the other screen.
+  Before, it went back to the size it had before you snapped it, and to the old screen when you
+  maximized and restored it.
 - Tapping an app button in a remote Windows session now brings its window to the screen
   you tapped, even if the mouse pointer is on another display. This works with the virtual
   touchscreen used by Artemis and Vibepollo on screens where Plain click is enabled.

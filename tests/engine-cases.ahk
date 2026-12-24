@@ -51,7 +51,7 @@ Main() {
             , ["P1", CasePrompt, "foreground"], ["P2", CasePrompt, "restored"], ["P3", CasePromptOld, ""], ["P4", CasePromptUnused, ""]
             , ["P5", CasePromptNew, ""], ["R1", CaseMapping, ""], ["R2", CaseRoundTrips, ""], ["R3", CaseTooTall, ""]
             , ["R4", CaseResized, ""], ["R5", CaseWorkArea, ""], ["R6", CaseMaxTrips, ""], ["R7", CaseMinTrips, ""]
-            , ["R8", CaseBeyondEdge, ""], ["R9", CaseSnapped, ""], ["X1", CaseKeys, "#{Left}"], ["X2", CaseKeys, "#{Right}|#{Up}"]] {
+            , ["R8", CaseBeyondEdge, ""], ["R9", CaseSnapped, ""]] {
         if (Only != "" && !InStr("," Only ",", "," c[1] ","))
             continue
         try c[2].Call(c[1], c[3])
@@ -372,10 +372,9 @@ CaseBeyondEdge(c, *) {
     Close(h)
 }
 
-; R9: a window snapped to the full height of its screen, as by a double click on its top border (sent as a
-; message, no mouse): Windows still reports the rectangle from before as its restore rectangle. It goes to
-; the other screen with the shape and the share it has while snapped; sent back, it gets exactly the
-; rectangle it had while snapped
+; R9: a window snapped to a part of the screen (to its full height, with the message that a double click on
+; its top border sends: no mouse) takes the same part of the other screen. It is there again after a minimize
+; and restore and after a maximize and restore, and the way back gives it its old rectangle.
 CaseSnapped(c, *) {
     pr := TPair(), one := pr[1], two := pr[2]
     h := StartWin(c, "plain")
@@ -385,37 +384,22 @@ CaseSnapped(c, *) {
     DllCall("SendMessageTimeoutW", "ptr", h, "uint", 0xA3, "ptr", 12, "ptr", (y & 0xFFFF) << 16 | (x & 0xFFFF)
         , "uint", 2, "uint", 3000, "ptr*", &res)
     Bottom(h), Sleep(600)
-    snap := WinRect(h), arr := DllCall("IsWindowArranged", "ptr", h)
-    if RectEq(snap, GetWP(h).n) {
+    snap := WinRect(h), f := FrameRect(h)
+    if !DllCall("IsWindowArranged", "ptr", h) {
         Close(h)
         return Result(c, false, "case not exercised: the message did not snap the test window (" TDesc(snap) ")")
     }
-    want := TExpect(snap, one.work, two.work)
-    TMoveTo(h, two), there := WinRect(h), l1 := LastLog("move"), arr2 := DllCall("IsWindowArranged", "ptr", h)
-    Show(h, 7), Sleep(400), Show(h, 4), Sleep(700)      ; minimized and restored there, without activation
-    again := WinRect(h)
+    kx := TWid(two.work) / TWid(one.work), ky := THgt(two.work) / THgt(one.work)
+    want := {l: two.work.l + Round((f.l - one.work.l) * kx), t: two.work.t + Round((f.t - one.work.t) * ky)
+        , r: two.work.l + Round((f.r - one.work.l) * kx), b: two.work.t + Round((f.b - one.work.t) * ky)}
+    TMoveTo(h, two), there := WinRect(h), fr := FrameRect(h), l1 := LastLog("move")
+    Show(h, 7), Sleep(400), Show(h, 4), Sleep(700), a := WinRect(h)       ; minimized and restored
+    Show(h, 3), Sleep(600), Show(h, 4), Sleep(700), b := WinRect(h)       ; maximized and restored
     TMoveTo(h, one), back := WinRect(h), l2 := LastLog("move")
-    ok := TNear(there, want, 1) && RectEq(again, there) && RectEq(back, snap) && InStr(l1, "result: OK") && InStr(l2, "result: OK")
-    Result(c, ok, Format("{} and {} | before {} | snapped {} (arranged: {}) | there {} (arranged: {}), expected {} | after minimize and restore: {} | back {} | engine there: {} | engine back: {}"
-        , TScr(one), TScr(two), TDesc(r0), TDesc(snap), arr, TDesc(there), arr2, TDesc(want), TDesc(again), TDesc(back), Tail(l1), Tail(l2)))
-    Close(h)
-}
-
-; temporary: the real Win+arrow keys, on a machine that nobody uses
-CaseKeys(c, keys) {
-    pr := TPair(), one := pr[1], two := pr[2], d := ""
-    h := StartWin(c, "pm2")
-    r0 := TPlace(h, TShape(one.work, [0.3, 0.2, 0.3, 0.4]))
-    A := (t) => (d .= Format("\n      {}: {} frame {} arranged {} min {} on {} restore {}", t, TDesc(WinRect(h)), TDesc(FrameRect(h)), DllCall("IsWindowArranged", "ptr", h), IsIconic(h) ? 1 : 0, MonInfo(MonOfWin(h)).name, TDesc(GetWP(h).n)))
-    WinActivate(h), Sleep(400), A("start")
-    for k in StrSplit(keys, "|")
-        Send(k), Sleep(900)
-    Send("{Esc}"), Sleep(500), A("after " keys), snap := WinRect(h)
-    TMoveTo(h, two), A("moved there"), there := WinRect(h)
-    DllCall("ShowWindow", "ptr", h, "int", 6), Sleep(600), DllCall("ShowWindow", "ptr", h, "int", 9), Sleep(900), A("minimized and restored there"), again := WinRect(h)
-    TMoveTo(h, one), A("moved back"), back := WinRect(h)
-    DllCall("ShowWindow", "ptr", h, "int", 6), Sleep(600), DllCall("ShowWindow", "ptr", h, "int", 9), Sleep(900), A("minimized and restored back"), again2 := WinRect(h)
-    Result(c, TNear(there, TExpect(snap, one.work, two.work), 1) && RectEq(again, there) && RectEq(back, snap) && RectEq(again2, back), TScr(one) " and " TScr(two) d)
+    ok := TNear(fr, want, 2) && Inside(fr, two.work) && RectEq(a, there) && RectEq(b, there) && RectEq(back, snap)
+        && InStr(l1, "result: OK") && InStr(l2, "result: OK")
+    Result(c, ok, Format("{} and {} | before {} | snapped {}, visible frame {} | visible frame there {}, expected {} | there {}, after minimize and restore {}, after maximize and restore {} | back {} | engine there: {} | engine back: {}"
+        , TScr(one), TScr(two), TDesc(r0), TDesc(snap), TDesc(f), TDesc(fr), TDesc(want), TDesc(there), TDesc(a), TDesc(b), TDesc(back), Tail(l1), Tail(l2)))
     Close(h)
 }
 

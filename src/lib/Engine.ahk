@@ -462,14 +462,17 @@ MoveWin(h, a, why, activate) {
     wp := GetWP(h)
     iconic := IsIconic(h), zoomed := IsZoomed(h)
     maxed := zoomed || (iconic && (wp.flags & 2))
-    r0 := NormalRect(h), f0 := iconic || zoomed ? r0 : FrameRect(h)
+    r0 := NormalRect(h), f0 := iconic || zoomed ? 0 : FrameRect(h), snap := f0 && IsSnapped(h)
     src := MonInfo(DllCall("MonitorFromRect", "ptr", RectBuf(r0), "uint", 2, "ptr"))
     if !src
         src := MonInfo(srcH)
     ; back to the screen it came from and untouched since: the rectangle it had there (over the taskbar
-    ; too, if it was); otherwise the same share of the target screen (MapRect)
+    ; too, if it was); snapped to a part of the screen: the same part of the target screen (MapPart);
+    ; otherwise the same share of the target screen (MapRect)
     if (nr := Remembered(h, r0, src, tgt))
         area := nr.over ? tgt.rect : tgt.work, errs := "(back to the size and place it had on this screen) "
+    else if snap
+        nr := MapPart(r0, f0, src, tgt), area := tgt.work, errs := "(snapped: same part of the screen) "
     else
         nr := MapRect(r0, src.work, tgt.work), area := tgt.work, errs := nr.fit < 1 ? "(made smaller to fit, same shape) " : ""
     if maxed {
@@ -499,12 +502,15 @@ MoveWin(h, a, why, activate) {
         }
         errs .= FixRestore(h, nr, tgt)
     } else {
-        if iconic {
-            if !SetWP(h, 0, 9, nr)
+        if (iconic || snap) {
+            ; a snapped window also has a rectangle from before it was snapped, on the old screen: Windows
+            ; would bring it back there when it is maximized and restored. Placed as a normal window (4, not
+            ; activated) it has only the new one.
+            if !SetWP(h, 0, iconic ? 9 : 4, nr)
                 errs .= "SetWindowPlacement error " A_LastError "; "
         } else
             errs .= SetPos(h, nr)
-        errs .= Settle(h, nr, area)
+        errs .= Settle(h, nr, area, nr.HasProp("frame") ? nr.frame : 0)
     }
     if activate
         DllCall("SetForegroundWindow", "ptr", h)
@@ -550,8 +556,9 @@ RestoreMon(h) => DllCall("MonitorFromRect", "ptr", RectBuf(GetWP(h).n), "uint", 
 ; from before it was snapped, so it is not used while the window can be seen.
 NormalRect(h) => (IsIconic(h) || IsZoomed(h)) ? GetWP(h).n : WinRect(h)
 
-; apply the final rectangle after the window crossed to the new DPI, then fit it into the work area
-Settle(h, r, work) {
+; apply the final rectangle after the window crossed to the new DPI, then correct it by the visible frame:
+; a snapped window gets the frame want, and every window is whole inside the area
+Settle(h, r, area, want := 0) {
     errs := ""
     loop 4 {
         Sleep 40
@@ -560,12 +567,41 @@ Settle(h, r, work) {
         errs .= SetPos(h, r)
     }
     f := FrameRect(h), w := WinRect(h)
-    ml := f.l - w.l, mt := f.t - w.t, mr := w.r - f.r, mb := w.b - f.b
-    fw := Min(f.r - f.l, work.r - work.l), fh := Min(f.b - f.t, work.b - work.t)
-    fl := Max(work.l, Min(f.l, work.r - fw)), ft := Max(work.t, Min(f.t, work.b - fh))
-    if (fl != f.l || ft != f.t || fw != f.r - f.l || fh != f.b - f.t)
-        errs .= SetPos(h, {l: fl - ml, t: ft - mt, r: fl + fw + mr, b: ft + fh + mb})
+    if (want && !RectEq(f, want)) {
+        errs .= SetPos(h, Framed(w, f, want))
+        n := WinRect(h), f := Framed(f, w, n), w := n     ; an app can refuse a size: read what it took
+    }
+    n := Fitted(w, f, area)
+    if !RectEq(n, w)
+        errs .= SetPos(h, n)
     return errs
+}
+
+; a window has invisible borders around its visible frame. Framed: the rectangle r, whose visible frame
+; is f, for the visible frame want. Fitted: the rectangle r moved, and made smaller if it has to be, so
+; that its visible frame f is inside the area
+Framed(r, f, want) => {l: want.l + r.l - f.l, t: want.t + r.t - f.t, r: want.r + r.r - f.r, b: want.b + r.b - f.b}
+Fitted(r, f, area) {
+    wid := Min(f.r - f.l, area.r - area.l), hgt := Min(f.b - f.t, area.b - area.t)
+    fl := Max(area.l, Min(f.l, area.r - wid)), ft := Max(area.t, Min(f.t, area.b - hgt))
+    return Framed(r, f, {l: fl, t: ft, r: fl + wid, b: ft + hgt})
+}
+
+; snapped to a part of the screen: a half, a quarter, the full height... (Windows 10 1903 and later can tell)
+IsSnapped(h) {
+    try return DllCall("IsWindowArranged", "ptr", h)
+    return false
+}
+
+; A snapped window takes the same part of the target screen: each edge of its visible frame f is at the same
+; share of the work area's side. r is the window with its invisible borders; their width on the target screen
+; is estimated from its scaling, and Settle corrects it.
+MapPart(r, f, src, tgt) {
+    s := src.work, t := tgt.work, kx := (t.r - t.l) / (s.r - s.l), ky := (t.b - t.t) / (s.b - s.t), q := tgt.scale / src.scale
+    want := {l: t.l + Round((f.l - s.l) * kx), t: t.t + Round((f.t - s.t) * ky)
+        , r: t.l + Round((f.r - s.l) * kx), b: t.t + Round((f.b - s.t) * ky)}
+    return {l: want.l - Round((f.l - r.l) * q), t: want.t - Round((f.t - r.t) * q)
+        , r: want.r + Round((r.r - f.r) * q), b: want.b + Round((r.b - f.b) * q), frame: want, fit: 1}
 }
 
 ; The rectangle r on the work area srcWork, placed on the work area tgtWork. Both sides are scaled by
@@ -602,10 +638,14 @@ Remembered(h, cur, src, tgt) {
     return {l: m.rect.l, t: m.rect.t, r: m.rect.r, b: m.rect.b, over: m.over}
 }
 
-; after a move of window h from screen src, where its rectangle was r and its visible frame fr, to screen
-; tgt. A window that was partly beyond the edge of its screen comes back inside the work area.
-Remember(h, r, fr, src, tgt) {
+; after a move of window h from screen src, where its rectangle was r and its visible frame f (0 while it was
+; minimized or maximized), to screen tgt. A window that was partly beyond the edge of its screen, or partly
+; on another one, comes back inside the work area.
+Remember(h, r, f, src, tgt) {
     global MovedSeq
+    v := f ? f : r, over := Inside(v, src.rect) && !Inside(v, src.work)
+    if f
+        r := Fitted(r, f, over ? src.rect : src.work)
     gone := []
     for w, m in MovedWins
         if (w = h || !DllCall("IsWindow", "ptr", w) || PidOf(w) != m.pid)
@@ -619,8 +659,7 @@ Remember(h, r, fr, src, tgt) {
                 old := w
         MovedWins.Delete(old)
     }
-    MovedWins[h] := {pid: PidOf(h), from: ScreenKey(src), rect: {l: r.l, t: r.t, r: r.r, b: r.b}
-        , over: Inside(fr, src.rect) && !Inside(fr, src.work)
+    MovedWins[h] := {pid: PidOf(h), from: ScreenKey(src), rect: {l: r.l, t: r.t, r: r.r, b: r.b}, over: over
         , to: ScreenKey(tgt), placed: NormalRect(h), seq: ++MovedSeq}
 }
 

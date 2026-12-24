@@ -121,7 +121,7 @@ focus and are cloaked (`-Visible` draws them); the prompt window is invisible an
 | R6 | A maximized window, 3 round trips: maximized on each screen, with exactly the same restore rectangle there each time |
 | R7 | A minimized window sent there and back: restored on each screen, and back exactly at its old rectangle |
 | R8 | A window partly beyond the left and the bottom edge of its screen: on the other screen all of it is visible, against the same edges; sent back, it has its old size, inside the work area against the same edges, not behind the taskbar |
-| R9 | A window snapped to the full height of its screen (its restore position is then still the one from before): on the other screen it has the shape and the share it has while snapped; sent back, exactly the rectangle it had while snapped |
+| R9 | A window snapped to the full height of its screen (Windows then keeps a second rectangle for it, the one from before): it takes the same part of the other screen, and it is there again after a minimize and restore and after a maximize and restore; sent back, it has exactly the rectangle it had while snapped |
 
 ## Test PCs
 

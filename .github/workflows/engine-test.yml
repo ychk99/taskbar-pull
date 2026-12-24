@@ -1,4 +1,4 @@
-# Temporary: runs the code-only engine cases on a GitHub machine with a second, virtual screen.
+# Temporary: the code-only engine cases on GitHub machines with a second, virtual screen.
 name: engine-test
 on:
   push:
@@ -7,6 +7,14 @@ jobs:
   engine:
     runs-on: windows-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: 'same size, 100 %', set: "'1024x768@100','1024x768@100'" }
+          - { name: '1920x1080 100 %, 3840x2160 200 %', set: "'1920x1080@100','3840x2160@200'" }
+          - { name: '1920x1080 125 %, 3200x2136 250 %', set: "'1920x1080@125','3200x2136@250'" }
+    name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
@@ -25,27 +33,33 @@ jobs:
             git archive --format=zip -o "$t\$($v.n).zip" $v.r src/lib; Expand-Archive "$t\$($v.n).zip" "$t\x-$($v.n)" -Force
             Copy-Item "$t\x-$($v.n)\src\lib\*.ahk" "$a\lib"
           }
-          $c = "$t\check"; New-Item -ItemType Directory -Force "$c\lib" | Out-Null
-          Copy-Item "$t\new\lib\*.ahk" "$c\lib"; Copy-Item tests\engine-cases.ahk, tests\tpwin.ahk $c
-          foreach ($f in 'engine-cases.ahk', 'tpwin.ahk') {
-            $p = Start-Process "$t\ahk\AutoHotkey64.exe" -ArgumentList '/ErrorStdOut=UTF-8', '/validate', "$c\$f" -Wait -PassThru -NoNewWindow -RedirectStandardOutput "$t\v.txt" -RedirectStandardError "$t\e.txt"
-            "validate ${f}: exit $($p.ExitCode)"; Get-Content "$t\v.txt", "$t\e.txt"
-          }
-      - name: More screens
+      - name: Screens
         shell: powershell
         run: |
           $t = "$env:RUNNER_TEMP\t"
           Invoke-WebRequest 'https://www.amyuni.com/downloads/usbmmidd_v2.zip' -OutFile "$t\u.zip" -UseBasicParsing
           Expand-Archive "$t\u.zip" "$t\u" -Force
+          # one more size for the virtual screen: a tablet's
+          $k = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\WUDF\Services\usbmmIdd\Parameters\Monitors'
           $d = Get-ChildItem "$t\u" -Recurse -Filter deviceinstaller64.exe | Select-Object -First 1
           Push-Location $d.DirectoryName
-          & $d.FullName install usbmmidd.inf usbmmidd; Start-Sleep 4
+          & $d.FullName install usbmmidd.inf usbmmidd; Start-Sleep 3
+          if (!(Test-Path $k)) { New-Item -Force $k | Out-Null }
+          $i = 0; foreach ($m in '3200,2136', '3840,2160', '2560,1440', '1920,1080', '1024,768') { Set-ItemProperty $k "$i" $m; $i++ }
           & $d.FullName enableidd 1; Start-Sleep 5
           Pop-Location
           powershell -NoProfile -ExecutionPolicy Bypass -File ci\disp.ps1 -Modes
-          "--- 1920x1080 at 100 % and 3840x2160 at 200 %"
-          powershell -NoProfile -ExecutionPolicy Bypass -Command "& .\ci\disp.ps1 -Set '1920x1080@100','3840x2160@200'"
-      - name: How Windows treats a snapped window that was moved
+          powershell -NoProfile -ExecutionPolicy Bypass -Command "& .\ci\disp.ps1 -Set ${{ matrix.set }}"
+      - name: Engine cases
+        shell: powershell
+        run: |
+          $t = "$env:RUNNER_TEMP\t"
+          "--- before the corrections"
+          powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-engine.ps1 -AppDir "$t\old" -Cases 'R8,R9' -Out "$t\old.txt"
+          "--- corrected engine, all cases"
+          powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-engine.ps1 -AppDir "$t\new" -Out "$t\new.txt"
+          exit 0
+      - name: Win+arrow keys and the mouse
         shell: powershell
         run: |
           $t = "$env:RUNNER_TEMP\t"; $s = "$t\snap"
@@ -53,6 +67,6 @@ jobs:
           Copy-Item "$t\new\lib\*.ahk" "$s\lib"; Copy-Item ci\snap.ahk, tests\tpwin.ahk $s
           Copy-Item "$t\new\TaskbarPull.exe" "$s\TPTestW.exe"; Copy-Item "$t\new\TaskbarPull.exe" "$s\AhkSnap.exe"
           $p = Start-Process "$s\AhkSnap.exe" -ArgumentList "/ErrorStdOut=UTF-8", "`"$s\snap.ahk`"", "`"$s\out.txt`"", "`"$s`"" -PassThru -RedirectStandardOutput "$s\o.txt" -RedirectStandardError "$s\e.txt"
-          if (!$p.WaitForExit(150000)) { "timed out"; $p.Kill() }
+          if (!$p.WaitForExit(120000)) { "timed out"; $p.Kill() }
           Get-Content "$s\out.txt" -Encoding UTF8; Get-Content "$s\o.txt", "$s\e.txt"
           exit 0
