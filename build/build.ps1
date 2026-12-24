@@ -32,6 +32,14 @@ $Cache = Join-Path $PSScriptRoot '.cache'
 $Src = Join-Path $Root 'src'
 $Utf8Bom = New-Object System.Text.UTF8Encoding $true
 
+# SHA-256 with .NET (upper case): a Windows PowerShell started from PowerShell 7 inherits its module
+# path and then has no Get-FileHash
+function Get-Sha256([string]$Path) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $s = [IO.File]::OpenRead((Resolve-Path -LiteralPath $Path).ProviderPath)
+    try { [BitConverter]::ToString($sha.ComputeHash($s)).Replace('-', '') } finally { $s.Dispose(); $sha.Dispose() }
+}
+
 if (!$Version) {
     $Version = [regex]::Match((Get-Content "$Src\lib\Version.ahk" -Raw), 'AppVersion := "([^"]+)"').Groups[1].Value
 }
@@ -128,13 +136,13 @@ if (!$SkipMsix) {
 # ---------------------------------------------------------------- winget manifest draft
 if (!$SkipInstaller) {
     $setup = Join-Path $Out "TaskbarPull-$Version-setup.exe"
-    $sha = (Get-FileHash $setup -Algorithm SHA256).Hash
+    $sha = Get-Sha256 $setup
     $wdir = Join-Path $Out "winget\manifests\$($WingetId.Substring(0,1).ToLower())\$($WingetId.Replace('.', '\'))\$Version"
     New-Item -ItemType Directory -Force $wdir | Out-Null
     foreach ($t in Get-ChildItem "$Root\packaging\winget\*.yaml") {
         $y = [IO.File]::ReadAllText($t.FullName).Replace('{{VERSION}}', $Version).Replace('{{SHA256}}', $sha).
             Replace('{{REPO_URL}}', $RepoUrl).Replace('{{PACKAGE_ID}}', $WingetId).
-            Replace('{{RELEASE_DATE}}', (Get-Date -Format 'yyyy-MM-dd'))
+            Replace('{{RELEASE_DATE}}', (Get-Date -Format 'yyyy-MM-dd')).Replace("`r`n", "`n")    # LF, as in winget-pkgs
         $name = $t.Name.Replace('PACKAGE_ID', $WingetId)
         [IO.File]::WriteAllText((Join-Path $wdir $name), $y, (New-Object System.Text.UTF8Encoding $false))
     }
@@ -145,7 +153,7 @@ if (!$SkipInstaller) {
 }
 
 # ---------------------------------------------------------------- checksums
-$sums = foreach ($a in $artifacts) { "{0}  {1}" -f (Get-FileHash $a -Algorithm SHA256).Hash.ToLower(), (Split-Path $a -Leaf) }
+$sums = foreach ($a in $artifacts) { "{0}  {1}" -f (Get-Sha256 $a).ToLower(), (Split-Path $a -Leaf) }
 $sums | Set-Content (Join-Path $Out 'SHA256SUMS.txt') -Encoding ascii
 $artifacts | ForEach-Object { '{0,-40} {1,10:N0} bytes' -f (Split-Path $_ -Leaf), (Get-Item $_).Length } | Write-Host
 
