@@ -50,7 +50,8 @@ Main() {
             , ["N1", CaseNormal, false], ["N2", CaseNormal, true], ["O1", CaseOverhang, ""]
             , ["P1", CasePrompt, "foreground"], ["P2", CasePrompt, "restored"], ["P3", CasePromptOld, ""], ["P4", CasePromptUnused, ""]
             , ["P5", CasePromptNew, ""], ["R1", CaseMapping, ""], ["R2", CaseRoundTrips, ""], ["R3", CaseTooTall, ""]
-            , ["R4", CaseResized, ""], ["R5", CaseWorkArea, ""], ["R6", CaseMaxTrips, ""], ["R7", CaseMinTrips, ""]] {
+            , ["R4", CaseResized, ""], ["R5", CaseWorkArea, ""], ["R6", CaseMaxTrips, ""], ["R7", CaseMinTrips, ""]
+            , ["R8", CaseBeyondEdge, ""], ["R9", CaseSnapped, ""]] {
         if (Only != "" && !InStr("," Only ",", "," c[1] ","))
             continue
         try c[2].Call(c[1], c[3])
@@ -349,6 +350,52 @@ CaseMinTrips(c, *) {
     ok := !sa.min && sa.mon = two.h && TNear(there, want, 1) && !sb.min && sb.mon = one.h && RectEq(back, r0)
     Result(c, ok, Format("minimized window, {} and {} | start {} | there {}, expected {} | back {}"
         , TScr(one), TScr(two), TDesc(r0), TDesc(there), TDesc(want), TDesc(back)))
+    Close(h)
+}
+
+; R8: a window partly beyond the left and the bottom edge of its screen: on the other screen all of it is
+; visible, against the same edges; sent back, it has its old size and all of it is inside the work area,
+; against the same edges (not behind the taskbar)
+CaseBeyondEdge(c, *) {
+    pr := TPair(), one := pr[1], two := pr[2]
+    h := StartWin(c, "plain")
+    wid := Round(0.4 * TWid(one.work)), hgt := Round(0.5 * THgt(one.work))
+    l := one.work.l - Round(0.3 * wid), t := one.rect.b - Round(0.7 * hgt)
+    r0 := TPlace(h, {l: l, t: t, r: l + wid, b: t + hgt})
+    want := TExpect(r0, one.work, two.work)
+    TMoveTo(h, two), there := WinRect(h), l1 := LastLog("move")
+    TMoveTo(h, one), back := WinRect(h), fr := FrameRect(h), l2 := LastLog("move")
+    ok := TNear(there, want, 1) && TWid(back) = TWid(r0) && THgt(back) = THgt(r0) && Inside(fr, one.work)
+        && Abs(fr.l - one.work.l) <= 1 && Abs(fr.b - one.work.b) <= 1 && InStr(l1, "result: OK") && InStr(l2, "result: OK")
+    Result(c, ok, Format("{} and {} | start {} | there {}, expected {} | back {}, visible frame {} | engine back: {}"
+        , TScr(one), TScr(two), TDesc(r0), TDesc(there), TDesc(want), TDesc(back), TDesc(fr), Tail(l2)))
+    Close(h)
+}
+
+; R9: a window snapped to the full height of its screen, as by a double click on its top border (sent as a
+; message, no mouse): Windows still reports the rectangle from before as its restore rectangle. It goes to
+; the other screen with the shape and the share it has while snapped; sent back, it gets exactly the
+; rectangle it had while snapped
+CaseSnapped(c, *) {
+    pr := TPair(), one := pr[1], two := pr[2]
+    h := StartWin(c, "plain")
+    r0 := TPlace(h, TShape(one.work, [0.3, 0.2, 0.3, 0.4]))
+    x := (r0.l + r0.r) // 2, y := r0.t + 1, res := 0
+    ; WM_NCLBUTTONDBLCLK on the top border (HTTOP)
+    DllCall("SendMessageTimeoutW", "ptr", h, "uint", 0xA3, "ptr", 12, "ptr", (y & 0xFFFF) << 16 | (x & 0xFFFF)
+        , "uint", 2, "uint", 3000, "ptr*", &res)
+    Bottom(h), Sleep(600)
+    snap := WinRect(h), arr := DllCall("IsWindowArranged", "ptr", h)
+    if RectEq(snap, GetWP(h).n) {
+        Close(h)
+        return Result(c, false, "case not exercised: the message did not snap the test window (" TDesc(snap) ")")
+    }
+    want := TExpect(snap, one.work, two.work)
+    TMoveTo(h, two), there := WinRect(h), l1 := LastLog("move")
+    TMoveTo(h, one), back := WinRect(h), l2 := LastLog("move")
+    ok := TNear(there, want, 1) && RectEq(back, snap) && InStr(l1, "result: OK") && InStr(l2, "result: OK")
+    Result(c, ok, Format("{} and {} | before {} | snapped {} (arranged: {}) | there {}, expected {} | back {} | engine there: {} | engine back: {}"
+        , TScr(one), TScr(two), TDesc(r0), TDesc(snap), arr, TDesc(there), TDesc(want), TDesc(back), Tail(l1), Tail(l2)))
     Close(h)
 }
 
