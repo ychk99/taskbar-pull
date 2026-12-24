@@ -1,0 +1,57 @@
+# Temporary: runs the code-only engine cases on a GitHub machine with a second, virtual screen.
+name: engine-test
+on:
+  push:
+    branches: ['ci-engine-test']
+jobs:
+  engine:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Stage the old and the new engine
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $t = "$env:RUNNER_TEMP\t"; New-Item -ItemType Directory -Force $t | Out-Null
+          Invoke-WebRequest 'https://github.com/AutoHotkey/AutoHotkey/releases/download/v2.0.31/AutoHotkey_2.0.31.zip' -OutFile "$t\ahk.zip" -UseBasicParsing
+          $h = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes("$t\ahk.zip"))).Replace('-','')
+          if ($h -ne 'CA1A595ACA4528755D8D4CD7FED23D497A37BD9A0B6892072612D68DEE1BD00A') { throw "hash $h" }
+          Expand-Archive "$t\ahk.zip" "$t\ahk" -Force
+          foreach ($v in @{n='old'; r='origin/release-1.1.2'}, @{n='new'; r='HEAD'}) {
+            $a = "$t\$($v.n)"; New-Item -ItemType Directory -Force "$a\lib" | Out-Null
+            Copy-Item "$t\ahk\AutoHotkey64.exe" "$a\TaskbarPull.exe"
+            git archive --format=zip -o "$t\$($v.n).zip" $v.r src/lib; Expand-Archive "$t\$($v.n).zip" "$t\x-$($v.n)" -Force
+            Copy-Item "$t\x-$($v.n)\src\lib\*.ahk" "$a\lib"
+          }
+          $c = "$t\check"; New-Item -ItemType Directory -Force "$c\lib" | Out-Null
+          Copy-Item "$t\new\lib\*.ahk" "$c\lib"; Copy-Item tests\engine-cases.ahk, tests\tpwin.ahk $c
+          foreach ($f in 'engine-cases.ahk', 'tpwin.ahk') {
+            $p = Start-Process "$t\ahk\AutoHotkey64.exe" -ArgumentList '/ErrorStdOut=UTF-8', '/validate', "$c\$f" -Wait -PassThru -NoNewWindow -RedirectStandardOutput "$t\v.txt" -RedirectStandardError "$t\e.txt"
+            "validate ${f}: exit $($p.ExitCode)"; Get-Content "$t\v.txt", "$t\e.txt"
+          }
+      - name: Second screen
+        shell: powershell
+        run: |
+          $t = "$env:RUNNER_TEMP\t"
+          "session $((Get-Process -Id $PID).SessionId), explorer: $(@(Get-Process explorer -ErrorAction SilentlyContinue).Count)"
+          Add-Type -AssemblyName System.Windows.Forms
+          [System.Windows.Forms.Screen]::AllScreens | ForEach-Object { "before: $($_.DeviceName) $($_.Bounds) work $($_.WorkingArea)" }
+          Invoke-WebRequest 'https://www.amyuni.com/downloads/usbmmidd_v2.zip' -OutFile "$t\u.zip" -UseBasicParsing
+          Expand-Archive "$t\u.zip" "$t\u" -Force
+          $d = Get-ChildItem "$t\u" -Recurse -Filter deviceinstaller64.exe | Select-Object -First 1
+          Set-Location $d.DirectoryName
+          & $d.FullName install usbmmidd.inf usbmmidd; Start-Sleep 5
+          & $d.FullName enableidd 1; Start-Sleep 8
+          powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Screen]::AllScreens | ForEach-Object { 'after: ' + `$_.DeviceName + ' ' + `$_.Bounds + ' work ' + `$_.WorkingArea }"
+      - name: Engine cases
+        shell: powershell
+        run: |
+          $t = "$env:RUNNER_TEMP\t"
+          "--- engine before the corrections, R8 and R9"
+          powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-engine.ps1 -AppDir "$t\old" -Cases 'R8,R9' -Out "$t\old.txt"
+          "--- corrected engine, all cases"
+          powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-engine.ps1 -AppDir "$t\new" -Out "$t\new.txt"
+          "exit $LASTEXITCODE"
+          exit 0
