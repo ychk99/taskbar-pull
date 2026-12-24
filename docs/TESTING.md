@@ -23,8 +23,9 @@ powershell -File tests\run-ui.ps1      -AppDir dist\stage\TaskbarPull -Steps Fir
   app button bounds and target display separately. It reports the unavailable gesture tests.
 - **Real desktop** (`run-cases.ps1`, `run-ui.ps1`): the click cases send real input (SendInput) and the
   settings cases open the app's windows on screen, so both only run while nobody uses the PC:
-  `tests\harness.ps1` waits until the PC has been idle for 2 minutes and no game or full-screen app is
-  in front, and aborts a burst as soon as real input arrives. They use their own test windows (renamed
+  `tests\harness.ps1` waits until the PC has been idle for 2 minutes, is unlocked with no screen saver
+  running, and has no game or full-screen app in front, and aborts a burst as soon as real input
+  arrives. They use their own test windows (renamed
   copies of the AutoHotkey interpreter running `tests\tpwin.ahk`, so each has its own taskbar button,
   found through UI Automation), run the app under test with `APPDATA` and `LOCALAPPDATA` pointed at a
   test profile, ask the PC's own Taskbar Pull to exit first and start it again at the end (through its
@@ -127,6 +128,46 @@ focus and are cloaked (`-Visible` draws them); the prompt window is invisible an
   at 200 % to its left.
 - **PC 2**: Windows 11 (build 26300), a 3840x2160 screen at 200 % (main) and a 1920x1080 screen at
   100 % to its left.
+
+## Results of 1.1.2 (24 Dec 2026)
+
+PC 1, with a third screen: a tablet showing a streamed Windows display, 3200x2136 at 250 % (work area
+3200x2016), to the right of the main screen. The PC had little free memory during the tests.
+
+- Engine cases on the 1.1.2 build: 19 of 19 pass. R2 to R7 used the tablet's screen and the
+  2560x1440 screen at 150 %, the two screens whose shapes differ most: in R2 a window of 1760x1108 on
+  the tablet is 1297x816 on the other screen and back at 1760x1108, in the same place, after each of
+  the 5 round trips.
+- R1 with the 1.1.2 engine: 40 runs of 5 round trips; the size comes back to the pixel in 33 and
+  within 1 px in the other 7 (all of them starting on the screen with more pixels), and it does not
+  change after the first round trip.
+- The new cases with the 1.1.1 engine: R1 to R7 fail. In R2 the window is 1493x940 after one round
+  trip and 773x488 after five; in R1, windows going between the portrait screen and a 16:9 one are a
+  few pixels wide after five round trips.
+- A first version of R3 used a test window that does not follow each screen's scaling: it came back
+  1 px taller (2137 to 2138 px), because Windows rounds the coordinates of such windows on a screen
+  whose scaling differs from the main screen's. R3 now uses a per-monitor aware window, which comes
+  back exactly (5 runs).
+- One full run on the busy PC missed M3, P3 and R2: a test window did not open or maximize within
+  the test's waits. The waits are longer now, and the next full run passed 19 of 19.
+- Touch cases: 21 of 21 on each 16:9 screen. On the tablet's screen a game filled the screen and
+  covered its taskbar, so that run stopped before its checks.
+- Window cases: 16 runs (English and French, light and dark, at the screen's scaling and laid out for
+  125 %, 175 % and 250 %), 0 problems.
+- Click cases: 14 of 15 in the full run. 5e (Alt+click on a thumbnail) passed in 1 of 3 runs: each
+  time it missed, Windows had already made that window the active one before the click, so it was not
+  moved. 5 passed in all 3 runs. With the 1.1.1 build, 5 and 5e passed in the one run made.
+- Settings cases: FirstRun, Tray (English and French) and Keys pass. The Settings step missed twice
+  on the busy PC, probably because the second start of the app, which opens the settings of the copy
+  already running, came while that copy was still starting. The settings window opened in the Keys step.
+- The live cases waited while the PC's screen saver, which asks for the sign-in when it ends, was on;
+  the harness now checks for a locked PC and a running screen saver.
+- Mica on screen: with the settings window in front (dark mode), its title bar and header show the
+  Mica tint, RGB 29,33,35, and not the plain page colour, 32,32,32 (a screen capture of the window).
+- The build also passes in a Windows PowerShell that PowerShell 7 started with Start-Process, which
+  has no Get-FileHash.
+- winget: the templates filled with 1.1.1's version, release date and installer hash give the four
+  manifests merged for 1.1.1; `winget validate` passes on the 1.1.2 manifests.
 
 ## Results of 1.1.1 (17 Dec 2026)
 

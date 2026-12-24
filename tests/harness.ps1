@@ -60,6 +60,15 @@ public static class TP {
     if (att) AttachThreadInput(me, fgt, false);
     return ok;
   }
+  [DllImport("user32.dll")] static extern IntPtr OpenInputDesktop(uint f, bool inherit, uint access);
+  [DllImport("user32.dll")] static extern bool CloseDesktop(IntPtr h);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool GetUserObjectInformation(IntPtr h, int n, StringBuilder b, int len, out int need);
+  // the desktop that gets the input: "Default" while the PC is in use or idle; "Screen-saver" while the
+  // screen saver runs; "" while the PC is locked (that desktop cannot be opened)
+  public static string InputDesktop() {
+    IntPtr d = OpenInputDesktop(0, false, 0x0001); if (d == IntPtr.Zero) return "";
+    var sb = new StringBuilder(256); int need; GetUserObjectInformation(d, 2, sb, 512, out need); CloseDesktop(d); return sb.ToString();
+  }
   [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr hm, int t, out uint x, out uint y);
   public static int Dpi(IntPtr hm) { uint x, y; GetDpiForMonitor(hm, 0, out x, out y); return (int)x; }
   // ---- our own dialogs' Win32 controls (the managed UIA client only sees them as panes)
@@ -156,7 +165,9 @@ function Test-SafeToTest([int]$MinIdleSec = 120) {
     $fg = Get-ForegroundInfo
     $game = ($GameExes -contains $fg.Exe) -or ($GamePaths | Where-Object { $fg.Path -and $fg.Path -like "*$_*" })
     $idle = [TP]::IdleMs() / 1000
-    $why = if ($game) { "a game is in front ($($fg.Exe))" } elseif ($fg.Full -and $fg.Exe -notlike 'TPTest*') { "a full-screen window is in front ($($fg.Exe))" } elseif ($idle -lt $MinIdleSec) { "user active $([int]$idle) s ago" } else { '' }
+    # live tests (with an idle time) need the PC unlocked: real input would end the screen saver or reach the lock screen
+    $desk = if ($MinIdleSec -gt 0) { [TP]::InputDesktop() } else { 'Default' }
+    $why = if ($game) { "a game is in front ($($fg.Exe))" } elseif ($fg.Full -and $fg.Exe -notlike 'TPTest*') { "a full-screen window is in front ($($fg.Exe))" } elseif ($desk -ne 'Default') { "the PC is locked or its screen saver is on (input desktop '$desk')" } elseif ($idle -lt $MinIdleSec) { "user active $([int]$idle) s ago" } else { '' }
     [pscustomobject]@{ Ok = ($why -eq ''); Why = $why; IdleSec = [int]$idle; Fg = $fg }
 }
 # true when nobody but the harness gave input since the last injected event
