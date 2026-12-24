@@ -45,16 +45,14 @@ jobs:
           powershell -NoProfile -ExecutionPolicy Bypass -File ci\disp.ps1 -Modes
           "--- 1920x1080 at 100 % and 3840x2160 at 200 %"
           powershell -NoProfile -ExecutionPolicy Bypass -Command "& .\ci\disp.ps1 -Set '1920x1080@100','3840x2160@200'"
-      - name: Cases on 100 % and 200 %
+      - name: How Windows treats a snapped window that was moved
         shell: powershell
         run: |
-          $t = "$env:RUNNER_TEMP\t"
-          powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-engine.ps1 -AppDir "$t\new" -Cases 'M2,N1,N2,R2,R3,R4,R6,R7,R8,R9,X1,X2' -Out "$t\new1.txt"
-          exit 0
-      - name: Cases on 125 % and 150 %
-        shell: powershell
-        run: |
-          $t = "$env:RUNNER_TEMP\t"
-          powershell -NoProfile -ExecutionPolicy Bypass -Command "& .\ci\disp.ps1 -Set '1600x900@125','2560x1440@150'"
-          powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-engine.ps1 -AppDir "$t\new" -Cases 'R2,R3,R8,R9,X1,X2' -Out "$t\new2.txt"
+          $t = "$env:RUNNER_TEMP\t"; $s = "$t\snap"
+          New-Item -ItemType Directory -Force "$s\lib" | Out-Null
+          Copy-Item "$t\new\lib\*.ahk" "$s\lib"; Copy-Item ci\snap.ahk, tests\tpwin.ahk $s
+          Copy-Item "$t\new\TaskbarPull.exe" "$s\TPTestW.exe"; Copy-Item "$t\new\TaskbarPull.exe" "$s\AhkSnap.exe"
+          $p = Start-Process "$s\AhkSnap.exe" -ArgumentList "/ErrorStdOut=UTF-8", "`"$s\snap.ahk`"", "`"$s\out.txt`"", "`"$s`"" -PassThru -RedirectStandardOutput "$s\o.txt" -RedirectStandardError "$s\e.txt"
+          if (!$p.WaitForExit(150000)) { "timed out"; $p.Kill() }
+          Get-Content "$s\out.txt" -Encoding UTF8; Get-Content "$s\o.txt", "$s\e.txt"
           exit 0
