@@ -57,5 +57,5 @@ jobs:
           Copy-Item "$t\new\TaskbarPull.exe" "$s\TPTestW.exe"; Copy-Item "$t\new\TaskbarPull.exe" "$s\AhkSnap.exe"
           $p = Start-Process "$s\AhkSnap.exe" -ArgumentList "/ErrorStdOut=UTF-8", "`"$s\snap.ahk`"", "`"$s\out.txt`"", "`"$s`"" -PassThru -RedirectStandardOutput "$s\o.txt" -RedirectStandardError "$s\e.txt"
           if (!$p.WaitForExit(120000)) { "timed out"; $p.Kill() }
-          Get-Content "$s\out.txt" -Encoding UTF8; Get-Content "$s\o.txt", "$s\e.txt"
+          Get-Content "$s\out.txt", "$s\o.txt", "$s\e.txt" -Encoding UTF8 -ErrorAction SilentlyContinue
           exit 0

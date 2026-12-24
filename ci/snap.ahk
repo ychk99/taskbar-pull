@@ -33,7 +33,7 @@ P("screens: " ScreensDesc())
 w := Big.work, k := Big.scale / 100, bw := Round(7 * k)
 half := {l: w.l - bw, t: w.t, r: w.l + (w.r - w.l) // 2 + bw, b: w.b + bw}
 corner := {l: w.l - bw, t: w.t + 1000, r: w.l + 1500 + bw, b: w.b + bw}
-inside := {l: w.l, t: w.t, r: w.l + 1200, b: w.t + 900}
+within := {l: w.l, t: w.t, r: w.l + 1200, b: w.t + 900}
 low := {l: w.l + 400, t: w.t + 1000, r: w.l + 1900, b: w.b + bw}
 s0 := {l: Small.work.l + 200, t: Small.work.t + 150, r: Small.work.l + 900, b: Small.work.t + 650}
 for kind in ["plain", "pm2"] {
@@ -45,7 +45,7 @@ for kind in ["plain", "pm2"] {
         WinClose(h)
         P("--- " kind " first inside the big screen, then " nm " " D(R))
         h := New(kind, s0)
-        SetPos(h, inside), St(h, "inside"), Sleep(40), St(h, "40 ms later")
+        SetPos(h, within), St(h, "within"), Sleep(40), St(h, "40 ms later")
         loop 3
             SetPos(h, R), St(h, "SetPos " A_Index), Sleep(40), St(h, "40 ms later")
         WinClose(h)
