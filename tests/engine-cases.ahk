@@ -51,7 +51,7 @@ Main() {
             , ["P1", CasePrompt, "foreground"], ["P2", CasePrompt, "restored"], ["P3", CasePromptOld, ""], ["P4", CasePromptUnused, ""]
             , ["P5", CasePromptNew, ""], ["R1", CaseMapping, ""], ["R2", CaseRoundTrips, ""], ["R3", CaseTooTall, ""]
             , ["R4", CaseResized, ""], ["R5", CaseWorkArea, ""], ["R6", CaseMaxTrips, ""], ["R7", CaseMinTrips, ""]
-            , ["R8", CaseBeyondEdge, ""], ["R9", CaseSnapped, ""]] {
+            , ["R8", CaseBeyondEdge, ""], ["R9", CaseSnapped, ""], ["X1", CaseKeys, "#{Left}"], ["X2", CaseKeys, "#{Right}|#{Up}"]] {
         if (Only != "" && !InStr("," Only ",", "," c[1] ","))
             continue
         try c[2].Call(c[1], c[3])
@@ -391,11 +391,31 @@ CaseSnapped(c, *) {
         return Result(c, false, "case not exercised: the message did not snap the test window (" TDesc(snap) ")")
     }
     want := TExpect(snap, one.work, two.work)
-    TMoveTo(h, two), there := WinRect(h), l1 := LastLog("move")
+    TMoveTo(h, two), there := WinRect(h), l1 := LastLog("move"), arr2 := DllCall("IsWindowArranged", "ptr", h)
+    Show(h, 7), Sleep(400), Show(h, 4), Sleep(700)      ; minimized and restored there, without activation
+    again := WinRect(h)
     TMoveTo(h, one), back := WinRect(h), l2 := LastLog("move")
-    ok := TNear(there, want, 1) && RectEq(back, snap) && InStr(l1, "result: OK") && InStr(l2, "result: OK")
-    Result(c, ok, Format("{} and {} | before {} | snapped {} (arranged: {}) | there {}, expected {} | back {} | engine there: {} | engine back: {}"
-        , TScr(one), TScr(two), TDesc(r0), TDesc(snap), arr, TDesc(there), TDesc(want), TDesc(back), Tail(l1), Tail(l2)))
+    ok := TNear(there, want, 1) && RectEq(again, there) && RectEq(back, snap) && InStr(l1, "result: OK") && InStr(l2, "result: OK")
+    Result(c, ok, Format("{} and {} | before {} | snapped {} (arranged: {}) | there {} (arranged: {}), expected {} | after minimize and restore: {} | back {} | engine there: {} | engine back: {}"
+        , TScr(one), TScr(two), TDesc(r0), TDesc(snap), arr, TDesc(there), arr2, TDesc(want), TDesc(again), TDesc(back), Tail(l1), Tail(l2)))
+    Close(h)
+}
+
+; temporary: the real Win+arrow keys, on a machine that nobody uses
+CaseKeys(c, keys) {
+    pr := TPair(), one := pr[1], two := pr[2], d := ""
+    h := StartWin(c, "pm2")
+    r0 := TPlace(h, TShape(one.work, [0.3, 0.2, 0.3, 0.4]))
+    A := (t) => (d .= Format("\n      {}: {} frame {} arranged {} min {} on {} restore {}", t, TDesc(WinRect(h)), TDesc(FrameRect(h)), DllCall("IsWindowArranged", "ptr", h), IsIconic(h) ? 1 : 0, MonInfo(MonOfWin(h)).name, TDesc(GetWP(h).n)))
+    WinActivate(h), Sleep(400), A("start")
+    for k in StrSplit(keys, "|")
+        Send(k), Sleep(900)
+    Send("{Esc}"), Sleep(500), A("after " keys), snap := WinRect(h)
+    TMoveTo(h, two), A("moved there"), there := WinRect(h)
+    DllCall("ShowWindow", "ptr", h, "int", 6), Sleep(600), DllCall("ShowWindow", "ptr", h, "int", 9), Sleep(900), A("minimized and restored there"), again := WinRect(h)
+    TMoveTo(h, one), A("moved back"), back := WinRect(h)
+    DllCall("ShowWindow", "ptr", h, "int", 6), Sleep(600), DllCall("ShowWindow", "ptr", h, "int", 9), Sleep(900), A("minimized and restored back"), again2 := WinRect(h)
+    Result(c, TNear(there, TExpect(snap, one.work, two.work), 1) && RectEq(again, there) && RectEq(back, snap) && RectEq(again2, back), TScr(one) " and " TScr(two) d)
     Close(h)
 }
 

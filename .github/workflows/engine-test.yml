@@ -31,27 +31,30 @@ jobs:
             $p = Start-Process "$t\ahk\AutoHotkey64.exe" -ArgumentList '/ErrorStdOut=UTF-8', '/validate', "$c\$f" -Wait -PassThru -NoNewWindow -RedirectStandardOutput "$t\v.txt" -RedirectStandardError "$t\e.txt"
             "validate ${f}: exit $($p.ExitCode)"; Get-Content "$t\v.txt", "$t\e.txt"
           }
-      - name: Second screen
+      - name: More screens
         shell: powershell
         run: |
           $t = "$env:RUNNER_TEMP\t"
-          "session $((Get-Process -Id $PID).SessionId), explorer: $(@(Get-Process explorer -ErrorAction SilentlyContinue).Count)"
-          Add-Type -AssemblyName System.Windows.Forms
-          [System.Windows.Forms.Screen]::AllScreens | ForEach-Object { "before: $($_.DeviceName) $($_.Bounds) work $($_.WorkingArea)" }
           Invoke-WebRequest 'https://www.amyuni.com/downloads/usbmmidd_v2.zip' -OutFile "$t\u.zip" -UseBasicParsing
           Expand-Archive "$t\u.zip" "$t\u" -Force
           $d = Get-ChildItem "$t\u" -Recurse -Filter deviceinstaller64.exe | Select-Object -First 1
-          Set-Location $d.DirectoryName
-          & $d.FullName install usbmmidd.inf usbmmidd; Start-Sleep 5
-          & $d.FullName enableidd 1; Start-Sleep 8
-          powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Screen]::AllScreens | ForEach-Object { 'after: ' + `$_.DeviceName + ' ' + `$_.Bounds + ' work ' + `$_.WorkingArea }"
-      - name: Engine cases
+          Push-Location $d.DirectoryName
+          & $d.FullName install usbmmidd.inf usbmmidd; Start-Sleep 4
+          & $d.FullName enableidd 1; Start-Sleep 5
+          Pop-Location
+          powershell -NoProfile -ExecutionPolicy Bypass -File ci\disp.ps1 -Modes
+          "--- 1920x1080 at 100 % and 3840x2160 at 200 %"
+          powershell -NoProfile -ExecutionPolicy Bypass -Command "& .\ci\disp.ps1 -Set '1920x1080@100','3840x2160@200'"
+      - name: Cases on 100 % and 200 %
         shell: powershell
         run: |
           $t = "$env:RUNNER_TEMP\t"
-          "--- engine before the corrections, R8 and R9"
-          powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-engine.ps1 -AppDir "$t\old" -Cases 'R8,R9' -Out "$t\old.txt"
-          "--- corrected engine, all cases"
-          powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-engine.ps1 -AppDir "$t\new" -Out "$t\new.txt"
-          "exit $LASTEXITCODE"
+          powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-engine.ps1 -AppDir "$t\new" -Cases 'M2,N1,N2,R2,R3,R4,R6,R7,R8,R9,X1,X2' -Out "$t\new1.txt"
+          exit 0
+      - name: Cases on 125 % and 150 %
+        shell: powershell
+        run: |
+          $t = "$env:RUNNER_TEMP\t"
+          powershell -NoProfile -ExecutionPolicy Bypass -Command "& .\ci\disp.ps1 -Set '1600x900@125','2560x1440@150'"
+          powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-engine.ps1 -AppDir "$t\new" -Cases 'R2,R3,R8,R9,X1,X2' -Out "$t\new2.txt"
           exit 0
