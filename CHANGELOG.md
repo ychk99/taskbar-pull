@@ -23,6 +23,12 @@ All notable changes to Taskbar Pull. Versions follow [Semantic Versioning](https
   example) opens its thumbnails. Before, they closed again at once.
 - Windows 10: when you connect from a tablet or a phone, the first tap on a taskbar button after Taskbar Pull
   starts brings the window to that screen. Before, the window came to the front on its old screen.
+- A busy disk no longer holds up the window you picked: the log is written when nobody uses the mouse or the
+  keyboard. Before, each click waited for it.
+- A PC that is short of memory can keep Taskbar Pull waiting for several seconds after a click. Your pick now
+  still counts after that. Before, it could be given up too early.
+- With administrator rights, Taskbar Pull runs like any other app. Before, Windows treated it as background
+  work, which gets the processor, the memory and the disk last.
 
 ## 1.1.1 - 2026-12-17
 

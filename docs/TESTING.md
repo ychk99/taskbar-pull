@@ -66,6 +66,7 @@ Each case starts with a click on the desktop where no window covers it, which en
 before it may have left open (it waits 9 seconds instead when windows cover the desktop on every screen;
 4c and F4 then put the desktop in front without a click).
 The clicks are as quick as a tap on a touchpad: the button is released right after it was pressed.
+`-SlowDiskMs 2500` tests a copy of the app for which each write of its log takes 2.5 s, as on a PC whose disk is busy.
 
 The taps go to a virtual touchscreen that the harness adds while it runs (CreateSyntheticPointerDevice), the
 kind that a streaming app uses for the touches of a tablet. F1 is the first tap after the app starts, on a
@@ -141,6 +142,7 @@ focus and are cloaked (`-Visible` draws them); the prompt window is invisible an
 | A3 | Its button clicked while the desktop or a taskbar is in front: moved there; not when the click was on no app button, or while its app was in front |
 | A4 | The X on the thumbnail of the active window: the window that Windows brings forward then is not moved, and the next one picked from the thumbnails is |
 | A5 | A quick click on a busy PC is over before the engine has finished noting it, so the window event that completes the request (a minimized window is restored) or ends it (Alt+Tab) arrives in the middle of that: the window is moved, or the request is over, without an error |
+| A6 | A PC that is out of memory keeps the engine waiting for 2.5 s at the click and for another 2.5 s after it, longer than a request lasts (1.5 s in this case): the window that comes forward after that is moved, and a request for which none comes ends by itself |
 | R1 | The placement rule alone, no window: for a tablet (3200x2016 work area) and a 16:9 screen (2560x1368), 3840x2064 and 2560x1368, 3840x2064 and 1920x1032, and a portrait screen (1440x2488) and 2560x1368, windows of five shapes and places go there and back 5 times, starting on either screen: the size comes back to the pixel (within 1 px when the window starts on the screen with more pixels), does not change after the first round trip, and a window against an edge is against the same edge on both screens |
 | R2 | A window goes there and back 5 times between the two connected screens whose shapes differ most: exactly the same rectangle on each screen every time; on the other screen, the same shape and the same share of the work area |
 | R3 | A window as tall as its whole screen (over the taskbar, like a game in a borderless window) is too tall for the other screen: made smaller there with the same shape, inside the work area; sent back, exactly its old rectangle |
@@ -187,9 +189,36 @@ and Windows Server 2022, whose taskbar is the one of Windows 10.
   the mouse button is released, and the thumbnails are gone 4 to 9 ms later. The limits in the engine (PickMs,
   PickHoldMs) come from these.
 
-### The finished version, in everyday use on PC 1
+### The last corrections, on GitHub's machines
+
+The log is written in quiet moments, the time the PC keeps the app waiting does not count towards a request, and the
+app runs at normal priority in admin mode.
+
+- Engine cases: 28 of 28 with 3840x2160 at 200 % to the left of a main screen of 1920x1080 at 150 %, and on Windows
+  Server 2022 with 1920x1080 at 100 % and 2560x1440 at 150 %. A6 fails on both with the engine as it was before.
+- Click cases: 27 of 27 on the machines named above, the busy one included, and F1 to F6 on the busy Windows
+  Server 2022. The touch cases pass there again.
+- With a slow disk (`-SlowDiskMs 2500`): 27 of 27 with the two screens of PC 2, and the 11 cases run on Windows Server
+  2022 (1, 4a, 5, 5a, 5e, 8, P, F1, F5, G1, T). With the log written at once, as before, the first two cases fail: the
+  window has not moved in time.
+- Ten clicks on a taskbar, 1.2 s apart, while each write of the log takes 2.5 s: the app notices 4 of them when it
+  writes each line at once, as before, and 10 now.
+- Memory full (1 to 1.5 GB of 16 GB free) and the disk kept busy, admin mode: 240 of 240 clicks on a taskbar noticed,
+  the 80 with the version before the change included. The low priority is not shown to lose clicks there. The app ran
+  at normal priority whether its old task or its new one started it.
+- With windows of another app covering both screens, 27 of 27, and none of the clicks, taps and keys went to them.
+
+### The finished version, on PC 1
 
 In place since 24 Dec 2026, running with administrator rights, with the settings it had before.
+
+- Its priority there, before the last corrections: processor below normal, disk and memory low. With them, normal for
+  all three (25 Dec 2026).
+- Click cases before the last corrections, on 24 Dec 2026, while the PC was short of memory and its disk was busy: the
+  six taps pass, and 15 of the 21 others. 4c could not be set up (windows covered the desktop on both screens). 5b and
+  5c clicked before the thumbnails were open, the test window of 5d did not open in time, and P clicked while the app
+  was not running yet: the tests now wait for these. In 5e the app left no line about the second click, as
+  with the clicks during a slow write above.
 
 - The first window it moved, a maximized one, went from the 2560x1440 screen at 150 % to the 3840x2160 one at
   200 % in 110 ms, fully on it.
