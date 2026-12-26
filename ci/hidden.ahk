@@ -8,5 +8,5 @@ try FileAppend("RESULT " name " | admin.ahk: own level " Format("{:#x}", Level(D
 Sleep(1500), i := Buffer(40, 0), NumPut("UInt", 1, i, 20), before := A_TimeIdle, sent := DllCall("SendInput", "UInt", 1, "Ptr", i, "Int", 40, "UInt"), Sleep(100)
 try FileAppend("RESULT " name " | SendInput answers " sent "; last input " before " ms ago before it, " A_TimeIdle " ms ago 100 ms after it`n", f, "UTF-8-RAW")
 code := "?"
-try code := try RunWait(A_ComSpec ' /c powershell -NoProfile -ExecutionPolicy Bypass -File "' ps '" -OutDir "' out '" -Probe ' name ' >> "' f '" 2>&1', , "Hide")
+try code := RunWait(A_ComSpec ' /c powershell -NoProfile -ExecutionPolicy Bypass -File "' ps '" -OutDir "' out '" -Probe ' name ' >> "' f '" 2>&1', , "Hide")
 try FileAppend("PowerShell ended with code " code "`ndone`n", f, "UTF-8-RAW")
