@@ -1,0 +1,28 @@
+# Temporary: which windows in front make Windows drop the tests' input (GitHub machine, one minute).
+name: click-test
+on:
+  push:
+    branches: ['ci-click-test']
+jobs:
+  uipi:
+    runs-on: windows-latest
+    timeout-minutes: 6
+    name: J input with and without administrator rights
+    steps:
+      - uses: actions/checkout@v4
+      - name: Stage the app
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $t = "$env:RUNNER_TEMP\t"; New-Item -ItemType Directory -Force $t | Out-Null
+          Invoke-WebRequest 'https://github.com/AutoHotkey/AutoHotkey/releases/download/v2.0.31/AutoHotkey_2.0.31.zip' -OutFile "$t\ahk.zip" -UseBasicParsing
+          $h = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes("$t\ahk.zip"))).Replace('-','')
+          if ($h -ne 'CA1A595ACA4528755D8D4CD7FED23D497A37BD9A0B6892072612D68DEE1BD00A') { throw "hash $h" }
+          Expand-Archive "$t\ahk.zip" "$t\ahk" -Force
+          Copy-Item src "$t\app" -Recurse; Copy-Item "$t\ahk\AutoHotkey64.exe" "$t\app\TaskbarPull.exe"
+      - name: Input with and without administrator rights
+        shell: powershell
+        run: |
+          $t = "$env:RUNNER_TEMP\t"
+          powershell -NoProfile -ExecutionPolicy Bypass -File ci\uipi.ps1 -AppDir "$t\app" -OutDir "$t\shots"
+          exit 0
