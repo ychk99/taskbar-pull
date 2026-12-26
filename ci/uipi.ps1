@@ -9,19 +9,40 @@ if ($Probe) {
     exit 0
 }
 New-Item -ItemType Directory -Force $OutDir | Out-Null
+# starts a program as Windows does for a user without administrator rights (runas /trustlevel does not lower the level here)
+Add-Type -TypeDefinition @'
+using System; using System.ComponentModel; using System.Runtime.InteropServices; using System.Text;
+public static class Plain {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct SI { public int cb; public string a, b, c; public int x, y, w, h, cx, cy, fill, flags; public short show, n; public IntPtr r, i, o, e; }
+  [StructLayout(LayoutKind.Sequential)] struct PI { public IntPtr p, t; public int pid, tid; }
+  [StructLayout(LayoutKind.Sequential)] struct LABEL { public IntPtr sid; public int attr; }
+  [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+  [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr p, uint a, out IntPtr t);
+  [DllImport("advapi32.dll", SetLastError = true)] static extern bool CreateRestrictedToken(IntPtr t, uint f, int a, IntPtr b, int c, IntPtr d, int e, IntPtr g, out IntPtr n);
+  [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetTokenInformation(IntPtr t, int c, ref LABEL l, int n);
+  [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool ConvertStringSidToSid(string s, out IntPtr sid);
+  [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool CreateProcessAsUser(IntPtr t, string app, StringBuilder cmd, IntPtr a, IntPtr b, bool i, uint f, IntPtr env, string dir, ref SI si, out PI pi);
+  static void Check(bool ok) { if (!ok) throw new Win32Exception(); }
+  public static int Start(string cmd) {
+    IntPtr t, n, sid; Check(OpenProcessToken(GetCurrentProcess(), 0xF01FF, out t)); Check(CreateRestrictedToken(t, 4, 0, IntPtr.Zero, 0, IntPtr.Zero, 0, IntPtr.Zero, out n));
+    Check(ConvertStringSidToSid("S-1-16-8192", out sid)); LABEL l; l.sid = sid; l.attr = 0x20; Check(SetTokenInformation(n, 25, ref l, Marshal.SizeOf(typeof(LABEL)) + 12));
+    SI si = new SI(); si.cb = Marshal.SizeOf(typeof(SI)); PI pi; Check(CreateProcessAsUser(n, null, new StringBuilder(cmd), IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, null, ref si, out pi)); return pi.pid;
+  }
+}
+'@
 $k = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
 "RESULT Windows: $((Get-CimInstance Win32_OperatingSystem).Caption) | EnableLUA $($k.EnableLUA) | EnableUIPI $($k.EnableUIPI)"
 foreach ($e in 'TPTestA', 'TPTestB', 'TPTestC') { Copy-Item "$AppDir\TaskbarPull.exe" "$OutDir\$e.exe" -Force }
 icacls $OutDir /grant '*S-1-1-0:(OI)(CI)F' /t /q
 function Look([string]$name, [bool]$plain) {
     $f = "$OutDir\$name.txt"; $cmd = "$PSScriptRoot\hidden.ahk $name $OutDir $PSCommandPath"
-    if ($plain) { runas /trustlevel:0x20000 "$OutDir\TPTestC.exe $cmd" } else { Start-Process "$OutDir\TPTestC.exe" -ArgumentList $cmd }
+    if ($plain) { [void][Plain]::Start("$OutDir\TPTestC.exe $cmd") } else { Start-Process "$OutDir\TPTestC.exe" -ArgumentList $cmd }
     for ($i = 0; $i -lt 200 -and @(Get-Content $f -ErrorAction SilentlyContinue) -notcontains 'done'; $i++) { Start-Sleep -Milliseconds 100 }
     Get-Content $f
 }
 $tpwin = (Resolve-Path "$PSScriptRoot\..\tests\tpwin.ahk").Path
 Start-Process "$OutDir\TPTestA.exe" -ArgumentList "`"$tpwin`"", '"Window with administrator rights"'
-runas /trustlevel:0x20000 "$OutDir\TPTestB.exe $tpwin Plain"
+[void][Plain]::Start("$OutDir\TPTestB.exe $tpwin Plain")
 $w = @{}
 foreach ($k in 'Window with administrator rights', 'Plain') { for ($i = 0; $i -lt 100 -and -not $w[$k]; $i++) { $h = [TP]::FindWindow('AutoHotkeyGUI', $k); if ($h -ne [IntPtr]::Zero) { $w[$k] = $h }; Start-Sleep -Milliseconds 100 } }
 "windows: $($w.Count)"
