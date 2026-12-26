@@ -78,9 +78,9 @@ function Open-Thumb([string]$title, [string]$exe) {
 $Win10 = [Environment]::OSVersion.Version.Build -lt 22000
 function Click-OpenThumb([int]$x, [int]$y) { if ($Win10) { Send-Click $x $y } else { Send-Click $x $y -Alt } }
 function Restart-App([hashtable]$General = @{}, [hashtable]$Guard = @{}) {
-    Stop-App; Write-Settings $Profile $General $Guard; $n = @(Get-AppLog $Profile).Count; [void](Start-App $Profile)
+    Stop-App; Write-Settings $Profile $General $Guard; $t0 = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss.fff'); [void](Start-App $Profile)
     # it lists the screens at the end of its start, which takes seconds on a busy PC, and minutes on one that is out of memory
-    for ($i = 0; -not (Get-AppLog $Profile | Select-Object -Skip $n | Where-Object { $_ -like '*`[start`] screens:*' }); $i++) {
+    for ($i = 0; -not (Get-AppLog $Profile | Where-Object { $_ -like '*`[start`] screens:*' -and $_.TrimStart([char]0xFEFF).Substring(0, 23) -ge $t0 }); $i++) {
         if ($i -ge 1200) { throw 'the app under test did not start' }
         Start-Sleep -Milliseconds 100
     }
@@ -103,6 +103,7 @@ try {
         if (-not (Test-NoUserInput)) { HLog 'ABORT: user input detected during the burst'; break }
         $fgNow = Get-ForegroundInfo
         if (($GameExes -contains $fgNow.Exe) -or ($fgNow.Full -and $fgNow.Exe -notlike 'TPTest*' -and $fgNow.Exe -ne 'explorer.exe')) { HLog "ABORT: $($fgNow.Exe) full-screen/game in front"; break }
+        if (-not [TP]::InputWorks()) { HLog "ABORT: Windows drops the tests' clicks while $($fgNow.Exe) is in front (it has administrator rights and the tests have none)"; break }
         # each case starts with no request open from the one before it
         if (-not (Click-Desktop) -and $c -ne $Cases[0]) { Start-Sleep 9 }
         # taps with a finger do something with plain click on
@@ -301,6 +302,8 @@ try {
         HLog ("app log: " + ((LogSince $t | Where-Object { $_ -match '\[(trigger|move|decide|plain|pass|menu|flyout|cancel|tray|error)\]' }) -join "`n    "))
         [TP]::SetCursorPos($cursor0[0], $cursor0[1]) | Out-Null
     }
+} catch {
+    HLog "ABORT: $_"; throw
 } finally {
     $unused = Test-NoUserInput
     foreach ($h in $wins.Values) { [void][TP]::PostMessage($h, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }

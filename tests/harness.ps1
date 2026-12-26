@@ -134,6 +134,12 @@ public static class TP {
     var i = new INPUT[2]; i[0].type = 0; i[0].mi.dwFlags = 2; i[1].type = 0; i[1].mi.dwFlags = 4; Send(i); return true;
   }
   public static void Move(int dx, int dy) { var i = new INPUT[1]; i[0].type = 0; i[0].mi.dx = dx; i[0].mi.dy = dy; i[0].mi.dwFlags = 1; Send(i); }
+  // Windows drops the tests' keys and clicks, without an error, while a window with administrator rights is in front and
+  // the tests run without them. A mouse movement by 0 pixels shows whether input arrives
+  public static bool InputWorks() {
+    uint t = GetTickCount(); System.Threading.Thread.Sleep(40); Move(0, 0); System.Threading.Thread.Sleep(60);
+    return (int)(LastInputTick() - t) > 0;
+  }
   // ---- one finger on a virtual touchscreen, like the one a streaming app creates for a tablet's touches (Windows 10 1809 and later)
   [DllImport("user32.dll", SetLastError = true)] static extern IntPtr CreateSyntheticPointerDevice(int type, uint max, int feedback);
   [DllImport("user32.dll", SetLastError = true)] static extern bool InjectSyntheticPointerInput(IntPtr dev, byte[] info, uint n);
@@ -219,7 +225,7 @@ function Test-SafeToTest([int]$MinIdleSec = 120) {
     $idle = [TP]::IdleMs() / 1000
     # live tests (with an idle time) need the PC unlocked: real input would end the screen saver or reach the lock screen
     $desk = if ($MinIdleSec -gt 0) { [TP]::InputDesktop() } else { 'Default' }
-    $why = if ($game) { "a game is in front ($($fg.Exe))" } elseif ($fg.Full -and $fg.Exe -notlike 'TPTest*') { "a full-screen window is in front ($($fg.Exe))" } elseif ($desk -ne 'Default') { "the PC is locked or its screen saver is on (input desktop '$desk')" } elseif ($idle -lt $MinIdleSec) { "user active $([int]$idle) s ago" } else { '' }
+    $why = if ($game) { "a game is in front ($($fg.Exe))" } elseif ($fg.Full -and $fg.Exe -notlike 'TPTest*') { "a full-screen window is in front ($($fg.Exe))" } elseif ($desk -ne 'Default') { "the PC is locked or its screen saver is on (input desktop '$desk')" } elseif ($idle -lt $MinIdleSec) { "user active $([int]$idle) s ago" } elseif ($MinIdleSec -gt 0 -and -not [TP]::InputWorks()) { "Windows drops the tests' clicks while $($fg.Exe) is in front (it has administrator rights and the tests have none)" } else { '' }
     [pscustomobject]@{ Ok = ($why -eq ''); Why = $why; IdleSec = [int]$idle; Fg = $fg }
 }
 # true when nobody but the harness gave input since the last injected event
@@ -389,11 +395,11 @@ function Get-AppWindow {
 function Get-AppLog([string]$Profile) {
     # the app writes its log in quiet moments: MSG_LOG (TaskbarPull.ahk) makes it write now
     $w = Get-AppWindow; if ($w) { [TP]::Ask($w, 0x8003) }
-    $f = Get-ChildItem "$Profile\Local\Taskbar Pull\logs\taskbar-pull-*.log" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1
-    if (-not $f) { return @() }
-    # the app may be adding a line at this moment: try again for up to a second
-    for ($i = 0; $i -lt 20; $i++) { try { return Get-Content $f.FullName -Encoding UTF8 -ErrorAction Stop } catch { Start-Sleep -Milliseconds 50 } }
-    Get-Content $f.FullName -Encoding UTF8
+    # one file for each day, oldest first: what is new is always at the end, also after midnight
+    foreach ($f in Get-ChildItem "$Profile\Local\Taskbar Pull\logs\taskbar-pull-*.log" -ErrorAction SilentlyContinue | Sort-Object Name) {
+        # the app may be adding a line at this moment: try again for up to a second
+        for ($i = 0; $i -lt 20; $i++) { try { $lines = Get-Content $f.FullName -Encoding UTF8 -ErrorAction Stop; $lines; break } catch { Start-Sleep -Milliseconds 50 } }
+    }
 }
 function Write-Settings([string]$Profile, [hashtable]$General = @{}, [hashtable]$Guard = @{}) {
     $d = "$Profile\Roaming\Taskbar Pull"; New-Item -ItemType Directory -Force $d | Out-Null
