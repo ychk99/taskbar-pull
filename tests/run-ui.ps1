@@ -236,7 +236,7 @@ try {
                         $m = Show-TrayMenu
                         $pt = if ($m) { [TPUi]::MenuItemPoint($m, $it.Item) } else { $null }
                         if (-not $pt) { if ($m) { Close-TrayMenu $m }; Result "Keys-$($it.Name)" $false "tray menu item '$($it.Item)' not found"; continue }
-                        [TP]::Click($pt[0], $pt[1])           # the menu item clicked with the mouse
+                        Send-Click $pt[0] $pt[1]              # the menu item clicked with the mouse
                         Test-Cues (Wait-Window $it.Title) $it.Name $it.Close
                     }
                     Stop-App

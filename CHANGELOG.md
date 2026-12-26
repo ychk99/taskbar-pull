@@ -2,6 +2,34 @@
 
 All notable changes to Taskbar Pull. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.1.2 - 2026-12-24
+
+### Fixed
+- A window you send to another screen and back returns to the size and place it had. Before, it
+  got smaller on each trip between screens of different shapes, for example a wide monitor and a
+  tablet.
+- A window keeps its shape on a screen of another shape. If it is too big for that screen, it is
+  made smaller there without being stretched or squeezed, and a window in a corner or against an
+  edge of the screen is in the same place on the new screen.
+- A window snapped to a part of the screen, a half for example, takes the same part of the other screen.
+  Before, it went back to the size it had before you snapped it, and to the old screen when you
+  maximized and restored it.
+- Picking the window you are already using from the thumbnails of another screen's taskbar brings it
+  to that screen. Before, nothing happened, and you had to minimize the window first.
+- After a click on the desktop or on an empty part of a taskbar, the taskbar button of the window you
+  used last brings it to that button's screen. Before, the window came to the front on its old screen.
+- Closing a window with the X on its thumbnail does not move the window that comes to the front after it.
+- Windows 10: a quick Alt+click on the button of an app with several windows (a tap on a touchpad, for
+  example) opens its thumbnails. Before, they closed again at once.
+- Windows 10: when you connect from a tablet or a phone, the first tap on a taskbar button after Taskbar Pull
+  starts brings the window to that screen. Before, the window came to the front on its old screen.
+- A busy disk no longer holds up the window you picked: the log is written when nobody uses the mouse or the
+  keyboard. Before, each click waited for it.
+- A PC that is short of memory can keep Taskbar Pull waiting for several seconds after a click. Your pick now
+  still counts after that. Before, it could be given up too early.
+- With administrator rights, Taskbar Pull runs like any other app. Before, Windows treated it as background
+  work, which gets the processor, the memory and the disk last.
+
 ## 1.1.1 - 2026-12-17
 
 ### Fixed
@@ -66,7 +94,7 @@ First public release (release candidate prepared 1 Nov 2026).
 
 ### Engine (unchanged from the private helper it grew out of)
 - Minimized windows, background windows, the already-active toggle, combined-button thumbnails and
-  Alt+click directly on a thumbnail; maximized windows stay maximized, other windows keep a
+  Alt+click directly on a thumbnail; maximized windows are maximized there too, other windows keep a
   proportional size across DPI and end up fully on the screen.
 - No key is ever sent into a full-screen window or a listed game.
 

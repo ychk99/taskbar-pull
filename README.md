@@ -26,8 +26,12 @@ Placement:
 - **Maximized windows** open maximized on the new screen, and come back there after you minimize
   and reopen them or restore them down, also for apps that put back their old position while their
   scaling changes (Visual Studio Code, Discord and other Electron apps, for example).
-- **Other windows keep a proportional size and position**, even between screens with different
-  scaling (for example 150 % and 250 %), and always end up fully on the screen.
+- **Other windows keep their shape and the same share of the screen**, even between screens of
+  different shapes or scaling (for example a wide monitor at 150 % and a tablet at 250 %), and
+  always end up fully on the screen. A window you send to another screen and back returns to the
+  size and place it had.
+- **Snapped windows** (a half or a quarter of the screen, for example) take the same part of the new
+  screen.
 
 Triggers:
 
@@ -59,9 +63,10 @@ Pick one:
 - **Installer (recommended)** — `TaskbarPull-<version>-setup.exe` from the
   [Releases](https://github.com/ychk99/taskbar-pull/releases) page. It installs for your user
   only (no administrator rights), adds a Start menu shortcut and can start Taskbar Pull with Windows.
-- **winget** — `winget install YsIdeas.TaskbarPull` *(once the package is accepted)*.
-- **Microsoft Store** — *(link once published)*. The Store version starts with Windows through the
-  Store's own startup setting and has no admin mode (see below).
+- **winget** — `winget install YsIdeas.TaskbarPull`.
+- **Microsoft Store** — [Taskbar Pull in the Microsoft Store](https://apps.microsoft.com/detail/9P8STZDT6D0Q).
+  The Store version starts with Windows through the Store's own startup setting and has no admin
+  mode (see below).
 - **Portable** — unzip `TaskbarPull-<version>-portable.zip` anywhere and run `TaskbarPull.exe`.
 
 On first start, a welcome window explains what Taskbar Pull does and lets you choose Alt+click,

@@ -26,6 +26,14 @@ $InnoUrl = 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innos
 
 New-Item -ItemType Directory -Force $Cache | Out-Null
 
+# SHA-256 with .NET (upper case): a Windows PowerShell started from PowerShell 7 inherits its module
+# path and then has no Get-FileHash
+function Get-Sha256([string]$Path) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $s = [IO.File]::OpenRead((Resolve-Path -LiteralPath $Path).ProviderPath)
+    try { [BitConverter]::ToString($sha.ComputeHash($s)).Replace('-', '') } finally { $s.Dispose(); $sha.Dispose() }
+}
+
 function Get-File($url, $path) {
     if (!(Test-Path $path)) {
         Write-Host "download $url"
@@ -36,7 +44,7 @@ function Get-File($url, $path) {
 # ---- AutoHotkey
 $ahkZip = Join-Path $Cache "AutoHotkey_$AhkVersion.zip"
 Get-File $AhkZipUrl $ahkZip
-$h = (Get-FileHash $ahkZip -Algorithm SHA256).Hash
+$h = Get-Sha256 $ahkZip
 if ($h -ne $AhkZipSha256) { throw "AutoHotkey zip hash mismatch: $h (expected $AhkZipSha256)" }
 $ahkDir = Join-Path $Cache 'ahk'
 if (!(Test-Path "$ahkDir\AutoHotkey64.exe")) { Expand-Archive $ahkZip $ahkDir -Force }

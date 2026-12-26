@@ -33,14 +33,17 @@ SetWorkingDir(A_ScriptDir)
 #Include lib\Theme.ahk
 #Include lib\Ui.ahk
 
-global MSG_SHOW := 0x8001, MSG_QUIT := 0x8002   ; WM_APP + 1, + 2: sent by a second launch / the uninstaller
+; WM_APP + 1, + 2, + 3: sent by a second launch / the uninstaller / the click tests, before they read the log
+global MSG_SHOW := 0x8001, MSG_QUIT := 0x8002, MSG_LOG := 0x8003
 
 OnError(LogError)
+OnExit((*) => LogWrite())
 EngineInit()
 SettingsLoad()
 Main()
 
 Main() {
+    low := PriorityNormal()
     args := A_Args.Clone()
     cmd := args.Length ? StrLower(args[1]) : ""
     if (cmd = "/admin-task") {
@@ -64,12 +67,15 @@ Main() {
         }
     }
     ; let a normal (non-elevated) launch or the uninstaller reach an elevated instance
-    for m in [MSG_SHOW, MSG_QUIT]
+    for m in [MSG_SHOW, MSG_QUIT, MSG_LOG]
         DllCall("ChangeWindowMessageFilterEx", "ptr", A_ScriptHwnd, "uint", m, "uint", 1, "ptr", 0)
     OnMessage(MSG_SHOW, (*) => (SetTimer(() => SettingsShow(), -1), 1))
     OnMessage(MSG_QUIT, (*) => (SetTimer(() => ExitApp(0), -1), 1))
+    OnMessage(MSG_LOG, (*) => (LogWrite(), 1))
     OnMessage(0x7E, OnDisplayChange)        ; WM_DISPLAYCHANGE: refresh the screen lists
-    OnExit(OnQuit)
+    OnExit(OnQuit, -1)                      ; before LogWrite
+    if (low != "")
+        Log("start", "Windows had started it as background work: normal priority now (was low: " low ")")
 
     if !SettingsExist() {
         FirstRunShow(Started, FirstRunCancelled)
@@ -119,7 +125,7 @@ HandOverToAdminTask() {
                 ExitApp(0)
             }
     }
-    Log("admin", "the admin-mode task did not start an elevated instance within 5 s: staying in normal mode")
+    Log("admin", "the admin-mode task did not start an elevated instance within 5 s: running without administrator rights")
     return false
 }
 

@@ -7,16 +7,19 @@
 4. Commit, tag `vX.Y.Z`, push the tag. The `release` workflow builds everything on
    `windows-latest` and creates a **draft** release with the installer, portable zip, MSIX and
    `SHA256SUMS.txt`. Review it and click *Publish release*.
-5. winget: copy `dist\winget\manifests\...\X.Y.Z\` (the workflow artifact has it) into a fork of
+5. winget: the package `YsIdeas.TaskbarPull` is in winget (since 1.1.1), so a release is an update
+   of it. Copy `dist\winget\manifests\...\X.Y.Z\` (the workflow artifact has it) into a fork of
    `microsoft/winget-pkgs` under `manifests/y/YsIdeas/TaskbarPull/X.Y.Z/`, check that
-   `InstallerUrl` points at the published release asset and `InstallerSha256` matches, run
+   `InstallerUrl` points at the published release asset, that `InstallerSha256` matches it and that
+   `ReleaseDate` (the day of the build) is the day of the release, run
    `winget validate --manifest <folder>` and `winget install --manifest <folder>` in a sandbox,
-   then open the pull request. (Or `wingetcreate update YsIdeas.TaskbarPull -v X.Y.Z -u <url> --submit`
-   after the first version is accepted.)
+   then open a pull request titled `New version: YsIdeas.TaskbarPull version X.Y.Z`. (Or
+   `wingetcreate update YsIdeas.TaskbarPull -v X.Y.Z -u <url> --submit`, which opens it too.)
 6. Microsoft Store: build the MSIX with the identity from Partner Center
    (`-IdentityName`, `-Publisher`, `-PublisherDisplayName` from *Product management > Product
-   identity*), upload `TaskbarPull-X.Y.Z-x64.msix` in a new submission. The version must be higher
-   than the last one submitted (the fourth part stays 0).
+   identity*), or run the `release` workflow by hand with these three values and take the MSIX from its
+   artifact. Upload `TaskbarPull-X.Y.Z-x64.msix` in a new submission. The version must be higher than
+   the last one submitted (the fourth part is always 0).
 
 ## MSIX notes
 

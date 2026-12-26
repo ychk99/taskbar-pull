@@ -30,7 +30,7 @@ Check(ok, label) {
 }
 
 Cases(x, y, tx, ty, bar) {
-    global TouchOn, EngineOn, TouchLastTap, TouchLastMouse
+    global TouchOn, EngineOn, TouchLastTap, TouchLastMouse, AppButtonAt
     TouchOn := EngineOn := true
     d := {down: false, tap: 0}, t := A_TickCount
     TouchDevices[1] := d
@@ -45,7 +45,7 @@ Cases(x, y, tx, ty, bar) {
         Check(!d.tap && !TouchPoint(d, x, y, 0, false, t + 60), "lock screen cannot trigger a pull")
         Check(TouchButton(bar, x, y) && !TouchButton(bar, tx, ty), "app and tray bounds behind lock screen")
         tap := {x: x, y: y, root: bar, cls: WinCls(bar), bar: true, slop: 12, old: ClickOrigin()}
-        Check(TouchArm(tap, A_TickCount) && Armed.mon.h = target.h, "taskbar selects the correct display")
+        Check(TouchArm(tap) && Armed.mon.h = target.h, "taskbar selects the correct display")
         Disarm()
         FileAppend("SKIP unlocked gesture and device tests (lock screen covers taskbar)" Chr(10), "*")
         return
@@ -60,7 +60,7 @@ Cases(x, y, tx, ty, bar) {
     Check(!TouchPoint(d, x, y, 0, true, t + 5), "repeated contact does not trigger")
     Check(TouchAlsoMouse(x, y), "promoted mouse during touch ignored")
     tap := TouchPoint(d, x + 1, y + 1, 0, false, t + 40)
-    Check(tap && TouchArm(tap, A_TickCount) && Armed.mon.h = target.h && Armed.kind = "touch", "single tap selects the touched display")
+    Check(tap && TouchArm(tap) && Armed.mon.h = target.h && Armed.kind = "touch", "single tap selects the touched display")
     if !tap
         return
     Disarm()
@@ -68,6 +68,11 @@ Cases(x, y, tx, ty, bar) {
     Check(!TouchAlsoMouse(x + 200, y), "separate mouse click accepted")
     TouchLastTap := TouchLastMouse := 0
     Check(!TouchPoint(d, x, y, 0, false, t + 41), "one release per tap")
+    AppButtonAt := (root, x, y) => (Sleep(150), TouchButton(root, x, y))
+    Check(TouchArm(tap) && TouchAlsoMouse(x, y), "promoted mouse during a slow lookup of the button ignored")
+    AppButtonAt := TouchButton
+    Disarm()
+    TouchLastTap := TouchLastMouse := 0
     TouchPoint(d, x, y, 1, true, t)
     TouchPoint(d, x + 150, y, 1, true, t + 60)
     Check(!TouchPoint(d, x, y, 1, false, t + 110), "swipe out and back ignored")
@@ -77,18 +82,18 @@ Cases(x, y, tx, ty, bar) {
     Check(!TouchPoint(d, x, y, 2, false, t + 50), "different finger ignored")
     TouchPoint(d, tx, ty, 0, true, t)
     other := TouchPoint(d, tx, ty, 0, false, t + 75)
-    Check(!(other && TouchArm(other, A_TickCount)) && !Armed, "tray or Start ignored")
+    Check(!(other && TouchArm(other)) && !Armed, "tray or Start ignored")
     Disarm()
     S.PlainScreens := ["excluded-display"]
-    Check(!TouchArm(tap, A_TickCount) && !Armed, "screen exclusion respected")
+    Check(!TouchArm(tap) && !Armed, "screen exclusion respected")
     S.PlainScreens := [target.name]
-    Check(TouchArm(tap, A_TickCount) && Armed.mon.h = target.h, "selected screen respected")
+    Check(TouchArm(tap) && Armed.mon.h = target.h, "selected screen respected")
     Disarm()
     S.PlainClick := false
-    Check(!TouchArm(tap, A_TickCount), "plain clicks disabled")
+    Check(!TouchArm(tap), "plain clicks disabled")
     S.PlainClick := true
     TouchOn := false
-    Check(!TouchArm(tap, A_TickCount), "disabled listener ignores pending tap")
+    Check(!TouchArm(tap), "disabled listener ignores pending tap")
     TouchOn := true
     TouchDeviceChange(2, 1)
     Check(!TouchDevices.Has(1), "removed touchscreen discarded")
@@ -96,7 +101,7 @@ Cases(x, y, tx, ty, bar) {
     TouchDeviceChange(1, 1)
     Check(!TouchDevices.Has(1), "retry a failed device lookup on arrival")
     TouchDevices[1] := d
-    TouchArm(tap, A_TickCount)
+    TouchArm(tap)
     TouchReset()
     Check(!Armed && !TouchDevices.Count && !TouchLastTap && !TouchLastMouse, "display reset clears old contacts and requests")
     TouchPoint(d, x, y, 1, true, 0xFFFFFFFA)
@@ -126,7 +131,7 @@ TestReports(x, y) {
                 TouchReport(d, press.Ptr)
                 TouchReport(d, press.Ptr)
                 tap := TouchReport(d, lift.Ptr)
-                Check(tap && tap.x = x && tap.y = y && TouchArm(tap, A_TickCount) && Armed.mon.h = MonAt(x, y).h, "HID coordinates and monitor origin")
+                Check(tap && tap.x = x && tap.y = y && TouchArm(tap) && Armed.mon.h = MonAt(x, y).h, "HID coordinates and monitor origin")
                 Disarm()
                 TouchReport(d, press.Ptr)
                 TouchReport(d, multi.Ptr)

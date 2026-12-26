@@ -4,7 +4,9 @@
     - only while the user has been idle >= 2 min and no game / full-screen app is in front;
     - short bursts; the cursor is put back and focus is given back after each case;
     - only test windows created here (renamed AutoHotkey copies running tests\tpwin.ahk), their
-      taskbar buttons found through UI Automation; Alt and clicks sent with SendInput.
+      taskbar buttons found through UI Automation; Alt and clicks sent with SendInput;
+    - a click or tap goes to a taskbar, its thumbnails, the desktop or a window of the tests only, never to
+      a window of another app: what is at its place is looked up just before it (Place).
   The app under test runs from a staged build with APPDATA / LOCALAPPDATA pointed at a test
   profile, so it never touches the real settings.
 #>
@@ -45,6 +47,9 @@ public static class TP {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint ms, out IntPtr r);
+  // sends a message to a window of another program and waits for its answer, for up to 20 s
+  public static void Ask(IntPtr h, uint m) { IntPtr r; SendMessageTimeout(h, m, IntPtr.Zero, IntPtr.Zero, 0, 20000, out r); }
   [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint f);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   public delegate bool EnumProc(IntPtr h, IntPtr l);
@@ -59,6 +64,15 @@ public static class TP {
     BringWindowToTop(h); bool ok = SetForegroundWindow(h);
     if (att) AttachThreadInput(me, fgt, false);
     return ok;
+  }
+  [DllImport("user32.dll")] static extern IntPtr OpenInputDesktop(uint f, bool inherit, uint access);
+  [DllImport("user32.dll")] static extern bool CloseDesktop(IntPtr h);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool GetUserObjectInformation(IntPtr h, int n, StringBuilder b, int len, out int need);
+  // the desktop that gets the input: "Default" while the PC is in use or idle; "Screen-saver" while the
+  // screen saver runs; "" while the PC is locked (that desktop cannot be opened)
+  public static string InputDesktop() {
+    IntPtr d = OpenInputDesktop(0, false, 0x0001); if (d == IntPtr.Zero) return "";
+    var sb = new StringBuilder(256); int need; GetUserObjectInformation(d, 2, sb, 512, out need); CloseDesktop(d); return sb.ToString();
   }
   [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr hm, int t, out uint x, out uint y);
   public static int Dpi(IntPtr hm) { uint x, y; GetDpiForMonitor(hm, 0, out x, out y); return (int)x; }
@@ -104,10 +118,63 @@ public static class TP {
   public static uint LastSend;
   static void Send(INPUT[] a) { SendInput((uint)a.Length, a, Marshal.SizeOf(typeof(INPUT))); LastSend = GetTickCount(); }
   public static void Key(ushort vk, bool up) { var i = new INPUT[1]; i[0].type = 1; i[0].ki.vk = vk; i[0].ki.flags = up ? 2 : 0; Send(i); }
-  public static void Click(int x, int y) { SetCursorPos(x, y); System.Threading.Thread.Sleep(40); var i = new INPUT[2]; i[0].type = 0; i[0].mi.dwFlags = 2; i[1].type = 0; i[1].mi.dwFlags = 4; Send(i); }
+  // what is at (x, y): "taskbar", "thumbnails", "desktop", "test" (a window of the tests or of the app under test), or "" for a window of another app
+  public static string Place(int x, int y) {
+    IntPtr h = RootAt(x, y); string c = Cls(h);
+    if (c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd") return "taskbar";
+    if (c == "XamlExplorerHostIslandWindow" || c == "TaskListThumbnailWnd") return "thumbnails";
+    if (c == "Progman" || c == "WorkerW") return "desktop";
+    uint pid; GetWindowThreadProcessId(h, out pid);
+    try { string n = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; if (n == "TaskbarPull" || n.StartsWith("TPTest")) return "test"; } catch (ArgumentException) { }
+    return "";
+  }
+  // false, and no click, when a window of another app is there
+  public static bool Click(int x, int y) {
+    SetCursorPos(x, y); System.Threading.Thread.Sleep(40); if (Place(x, y) == "") return false;
+    var i = new INPUT[2]; i[0].type = 0; i[0].mi.dwFlags = 2; i[1].type = 0; i[1].mi.dwFlags = 4; Send(i); return true;
+  }
+  public static void Move(int dx, int dy) { var i = new INPUT[1]; i[0].type = 0; i[0].mi.dx = dx; i[0].mi.dy = dy; i[0].mi.dwFlags = 1; Send(i); }
+  // Windows drops the tests' keys and clicks, without an error, while a window with administrator rights is in front and
+  // the tests run without them. A mouse movement by 0 pixels shows whether input arrives
+  public static bool InputWorks() {
+    uint t = GetTickCount(); System.Threading.Thread.Sleep(40); Move(0, 0); System.Threading.Thread.Sleep(60);
+    return (int)(LastInputTick() - t) > 0;
+  }
+  // ---- one finger on a virtual touchscreen, like the one a streaming app creates for a tablet's touches (Windows 10 1809 and later)
+  [DllImport("user32.dll", SetLastError = true)] static extern IntPtr CreateSyntheticPointerDevice(int type, uint max, int feedback);
+  [DllImport("user32.dll", SetLastError = true)] static extern bool InjectSyntheticPointerInput(IntPtr dev, byte[] info, uint n);
+  [DllImport("user32.dll")] static extern int GetSystemMetrics(int n);
+  static IntPtr TouchDev = IntPtr.Zero; public static int TouchError;
+  // Windows removes it when this process ends
+  public static bool Touchscreen() {
+    if (TouchDev == IntPtr.Zero) { TouchDev = CreateSyntheticPointerDevice(2, 1, 3); if (TouchDev == IntPtr.Zero) TouchError = Marshal.GetLastWin32Error(); }
+    return TouchDev != IntPtr.Zero;
+  }
+  static bool Contact(int x, int y, int flags) {
+    x -= GetSystemMetrics(76); y -= GetSystemMetrics(77);   // places on it count from the top left corner of all screens together
+    var b = new byte[152];   // POINTER_TYPE_INFO: type, then POINTER_TOUCH_INFO at 8: type, flags, place, mask, contact area, orientation, pressure
+    int[] v = { 0, 2, 8, 2, 20, flags, 40, x, 44, y, 108, 7, 112, x - 4, 116, y - 4, 120, x + 4, 124, y + 4, 144, 90, 148, 512 };
+    for (int i = 0; i < v.Length; i += 2) BitConverter.GetBytes(v[i + 1]).CopyTo(b, v[i]);
+    bool ok = InjectSyntheticPointerInput(TouchDev, b, 1); if (!ok) TouchError = Marshal.GetLastWin32Error();
+    LastSend = GetTickCount(); return ok;
+  }
+  // a tap that takes ms milliseconds on a busy PC too, as a finger does; TapMs is what it took
+  public static int TapMs;
+  public static bool Tap(int x, int y, int ms) {
+    if (!Touchscreen()) return false;
+    if (Place(x, y) == "") { TouchError = 0; return false; }
+    var me = System.Threading.Thread.CurrentThread; var was = me.Priority; me.Priority = System.Threading.ThreadPriority.Highest;
+    uint t0 = GetTickCount(); bool ok = Contact(x, y, 0x10006);                                                                // down, in range, in contact
+    for (int t = 0; ok && t < ms; t += 10) { System.Threading.Thread.Sleep(10); ok = Contact(x, y, 0x20006); }                  // still there
+    System.Threading.Thread.Sleep(10); ok &= Contact(x, y, 0x40000);                                                            // up
+    TapMs = (int)(GetTickCount() - t0); me.Priority = was; return ok;
+  }
   public static uint IdleMs() { var i = new LASTINPUTINFO(); i.cb = Marshal.SizeOf(i); GetLastInputInfo(ref i); return GetTickCount() - i.dwTime; }
   public static uint LastInputTick() { var i = new LASTINPUTINFO(); i.cb = Marshal.SizeOf(i); GetLastInputInfo(ref i); return i.dwTime; }
   public static int[] Cursor() { POINT p; GetCursorPos(out p); return new int[] { p.x, p.y }; }
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
+  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint f);
+  public static IntPtr RootAt(int x, int y) { POINT p; p.x = x; p.y = y; return GetAncestor(WindowFromPoint(p), 2); }
   public static int[] Rect(IntPtr h) { RECT r; GetWindowRect(h, out r); return new int[] { r.l, r.t, r.r, r.b }; }
   public static string Text(IntPtr h) { var s = new StringBuilder(512); GetWindowText(h, s, 512); return s.ToString(); }
   public static string Cls(IntPtr h) { var s = new StringBuilder(256); GetClassName(h, s, 256); return s.ToString(); }
@@ -156,7 +223,9 @@ function Test-SafeToTest([int]$MinIdleSec = 120) {
     $fg = Get-ForegroundInfo
     $game = ($GameExes -contains $fg.Exe) -or ($GamePaths | Where-Object { $fg.Path -and $fg.Path -like "*$_*" })
     $idle = [TP]::IdleMs() / 1000
-    $why = if ($game) { "a game is in front ($($fg.Exe))" } elseif ($fg.Full -and $fg.Exe -notlike 'TPTest*') { "a full-screen window is in front ($($fg.Exe))" } elseif ($idle -lt $MinIdleSec) { "user active $([int]$idle) s ago" } else { '' }
+    # live tests (with an idle time) need the PC unlocked: real input would end the screen saver or reach the lock screen
+    $desk = if ($MinIdleSec -gt 0) { [TP]::InputDesktop() } else { 'Default' }
+    $why = if ($game) { "a game is in front ($($fg.Exe))" } elseif ($fg.Full -and $fg.Exe -notlike 'TPTest*') { "a full-screen window is in front ($($fg.Exe))" } elseif ($desk -ne 'Default') { "the PC is locked or its screen saver is on (input desktop '$desk')" } elseif ($idle -lt $MinIdleSec) { "user active $([int]$idle) s ago" } elseif ($MinIdleSec -gt 0 -and -not [TP]::InputWorks()) { "Windows drops the tests' clicks while $($fg.Exe) is in front (it has administrator rights and the tests have none)" } else { '' }
     [pscustomobject]@{ Ok = ($why -eq ''); Why = $why; IdleSec = [int]$idle; Fg = $fg }
 }
 # true when nobody but the harness gave input since the last injected event
@@ -194,11 +263,13 @@ function Get-FlyoutWindows {
     $list
 }
 # Point on thumbnail number $Index (0 = first window opened) of $Count in the flyout above a taskbar
-# button. The Windows 11 flyout is not exposed to UI Automation, so this uses its layout: items
-# 172 px wide (at 100 %), centred on the button, their centre 104 px above the button's centre.
+# button. .NET's UI Automation does not see the Windows 11 flyout, so this uses its layout: items
+# 172 px wide (at 100 %), centred on the button, their centre 104 px above the button's centre, the x
+# in the top right corner (CloseX, CloseY).
 function Get-ThumbPoint($Btn, $Screen, [int]$Index, [int]$Count) {
     $k = [TP]::Dpi($Screen.Mon) / 96.0
-    [pscustomobject]@{ Name = "thumbnail $($Index + 1)/$Count"; X = [int]($Btn.X + ($Index - ($Count - 1) / 2) * 172 * $k); Y = [int]($Btn.Y - 104 * $k) }
+    $x = [int]($Btn.X + ($Index - ($Count - 1) / 2) * 172 * $k); $y = [int]($Btn.Y - 104 * $k)
+    [pscustomobject]@{ Name = "thumbnail $($Index + 1)/$Count"; X = $x; Y = $y; CloseX = [int]($x + 72 * $k); CloseY = [int]($y - 68 * $k) }
 }
 # Thumbnail of a window in the taskbar's thumbnail flyout (UIA), as { Name, X, Y }
 function Find-Thumbnail([string]$title) {
@@ -231,17 +302,58 @@ function Dump-Flyout {
 }
 
 # ---------------------------------------------------------------- input
-function Send-Click([int]$x, [int]$y, [switch]$Alt) {
-    if ($Alt) { [TP]::Key(0x12, $false); Start-Sleep -Milliseconds 60 }
-    [TP]::Click($x, $y)
-    if ($Alt) { Start-Sleep -Milliseconds 120; [TP]::Key(0x12, $true) }
+# somebody came back to the PC: the test stops before it moves the mouse or clicks
+function Assert-Unused { if (-not (Test-NoUserInput)) { throw 'somebody uses the PC' } }
+function Assert-Place([int]$x, [int]$y) {
+    Assert-Unused
+    if (-not [TP]::Place($x, $y)) { throw "not clicked: a window of another app is at $x,$y [$([TP]::Cls([TP]::RootAt($x, $y)))]" }
 }
+function Send-Click([int]$x, [int]$y, [switch]$Alt) {
+    Assert-Place $x $y
+    if ($Alt) { [TP]::Key(0x12, $false); Start-Sleep -Milliseconds 60 }
+    $done = [TP]::Click($x, $y)
+    if ($Alt) {
+        # Alt alone opens the menu of the window in front: with another key in between it does not
+        if (-not $done) { [TP]::Key(0xE8, $false); [TP]::Key(0xE8, $true) }
+        Start-Sleep -Milliseconds 120; [TP]::Key(0x12, $true)
+    }
+    if (-not $done) { throw "not clicked: a window of another app came to $x,$y" }
+}
+# points the mouse at (x, y) with small movements, as a hand does: a taskbar button shows its thumbnails then, and a thumbnail its x
+function Send-Point([int]$x, [int]$y) {
+    Assert-Unused
+    [void][TP]::SetCursorPos($x - 6, $y)
+    foreach ($i in 1..6) { [TP]::Move(1, 0); Start-Sleep -Milliseconds 30 }
+    [void][TP]::SetCursorPos($x, $y); [TP]::Move(1, 0); [TP]::Move(-1, 0)
+}
+
+# a tap with one finger on the virtual touchscreen
+function Send-Tap([int]$x, [int]$y, [int]$Ms = 60) {
+    Assert-Place $x $y
+    if (-not [TP]::Tap($x, $y, $Ms)) { throw "no tap at $x,$y (Windows error $([TP]::TouchError); 0: a window of another app came there)" }
+}
+
+# clicks the desktop where no window covers it: the desktop is in front then, and a request still open in the app
+# under test ends. False when windows cover the desktop on every screen
+function Click-Desktop {
+    foreach ($s in Get-Screens) {
+        $w = $s.Work; $k = [TP]::Dpi($s.Mon) / 96.0
+        for ($y = $w[3] - 40 * $k; $y -gt $w[1]; $y -= 60 * $k) {
+            for ($x = $w[2] - 40 * $k; $x -gt $w[0]; $x -= 120 * $k) {
+                if ([TP]::Cls([TP]::RootAt($x, $y)) -in 'Progman', 'WorkerW') { Send-Click $x $y; Start-Sleep -Milliseconds 150; return $true }
+            }
+        }
+    }
+    $false
+}
+# the desktop in front, also when windows cover it on every screen
+function Front-Desktop { if (-not (Click-Desktop)) { [void][TP]::Front([TP]::Windows('Progman', $null)[0]) } }
 
 # ---------------------------------------------------------------- test windows
 function Start-TestWindow([string]$Exe, [string]$Title, [string]$Kind = 'plain', [string]$KeyLog = '') {
     $a = @("`"$TestDir\tpwin.ahk`"", "`"$Title`"", $Kind); if ($KeyLog) { $a += "`"$KeyLog`"" }
     Start-Process (Join-Path $TestDir "$Exe.exe") -ArgumentList $a | Out-Null
-    for ($i = 0; $i -lt 50; $i++) { $h = [TP]::FindWindow('AutoHotkeyGUI', $Title); if ($h -ne [IntPtr]::Zero) { return $h }; Start-Sleep -Milliseconds 100 }
+    for ($i = 0; $i -lt 300; $i++) { $h = [TP]::FindWindow('AutoHotkeyGUI', $Title); if ($h -ne [IntPtr]::Zero) { return $h }; Start-Sleep -Milliseconds 100 }
     throw "test window $Title did not appear"
 }
 function Set-TestWindow($h, $screen, [string]$State = 'normal', [int]$Width = 1100, [int]$Height = 750) {
@@ -275,12 +387,19 @@ function Stop-App {
         Start-Process "$AppDir\TaskbarPull.exe" -ArgumentList "`"$AppDir\TaskbarPull.ahk`"", '/quit' -Wait
     }
 }
+# the main window of the app under test, hidden like every AutoHotkey main window
+function Get-AppWindow {
+    [TP]::Windows('AutoHotkey', $null) | Where-Object { [TP]::Text($_) -like '*\TaskbarPull.ahk - AutoHotkey*' } | Where-Object {
+        $p = [uint32]0; [void][TP]::GetWindowThreadProcessId($_, [ref]$p); (Get-Process -Id $p -ErrorAction SilentlyContinue).Path -like "$AppDir*" } | Select-Object -First 1
+}
 function Get-AppLog([string]$Profile) {
-    $f = Get-ChildItem "$Profile\Local\Taskbar Pull\logs\taskbar-pull-*.log" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1
-    if (-not $f) { return @() }
-    # the app may be adding a line at this moment: try again for up to a second
-    for ($i = 0; $i -lt 20; $i++) { try { return Get-Content $f.FullName -Encoding UTF8 -ErrorAction Stop } catch { Start-Sleep -Milliseconds 50 } }
-    Get-Content $f.FullName -Encoding UTF8
+    # the app writes its log in quiet moments: MSG_LOG (TaskbarPull.ahk) makes it write now
+    $w = Get-AppWindow; if ($w) { [TP]::Ask($w, 0x8003) }
+    # one file for each day, oldest first: what is new is always at the end, also after midnight
+    foreach ($f in Get-ChildItem "$Profile\Local\Taskbar Pull\logs\taskbar-pull-*.log" -ErrorAction SilentlyContinue | Sort-Object Name) {
+        # the app may be adding a line at this moment: try again for up to a second
+        for ($i = 0; $i -lt 20; $i++) { try { $lines = Get-Content $f.FullName -Encoding UTF8 -ErrorAction Stop; $lines; break } catch { Start-Sleep -Milliseconds 50 } }
+    }
 }
 function Write-Settings([string]$Profile, [hashtable]$General = @{}, [hashtable]$Guard = @{}) {
     $d = "$Profile\Roaming\Taskbar Pull"; New-Item -ItemType Directory -Force $d | Out-Null

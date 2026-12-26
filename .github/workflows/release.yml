@@ -1,5 +1,5 @@
 # Builds every artifact on a version tag (v1.2.3) and attaches the installer and the portable zip to a
-# DRAFT GitHub release. The MSIX stays in the build artifact: it is uploaded to the Microsoft Store,
+# DRAFT GitHub release. The MSIX is only in the build artifact: it is uploaded to the Microsoft Store,
 # which signs it; unsigned, it cannot be installed from a GitHub download.
 # Nothing is published until you open the draft and click "Publish release".
 name: release
@@ -12,6 +12,15 @@ on:
       version:
         description: 'Version to build (1.2.3)'
         required: true
+      store_identity:
+        description: 'For a package for the Microsoft Store: Package/Identity/Name from Partner Center'
+        required: false
+      store_publisher:
+        description: 'Package/Identity/Publisher (CN=...)'
+        required: false
+      store_publisher_name:
+        description: 'Package/Properties/PublisherDisplayName'
+        required: false
 
 permissions:
   contents: write
@@ -35,7 +44,16 @@ jobs:
 
       - name: Build
         shell: pwsh
-        run: ./build/build.ps1 -Version ${{ steps.v.outputs.version }} -RepoUrl "https://github.com/${{ github.repository }}"
+        env:
+          STORE_IDENTITY: ${{ inputs.store_identity }}
+          STORE_PUBLISHER: ${{ inputs.store_publisher }}
+          STORE_PUBLISHER_NAME: ${{ inputs.store_publisher_name }}
+        run: |
+          $a = @{ Version = '${{ steps.v.outputs.version }}'; RepoUrl = 'https://github.com/${{ github.repository }}' }
+          if ($env:STORE_IDENTITY) {
+            $a.IdentityName = $env:STORE_IDENTITY; $a.Publisher = $env:STORE_PUBLISHER; $a.PublisherDisplayName = $env:STORE_PUBLISHER_NAME
+          }
+          ./build/build.ps1 @a
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
