@@ -11,7 +11,7 @@ if ($Probe) {
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 # starts a program as Windows does for a user without administrator rights (runas /trustlevel does not lower the level here)
 Add-Type -TypeDefinition @'
-using System; using System.ComponentModel; using System.Runtime.InteropServices; using System.Text;
+using System; using System.ComponentModel; using System.Runtime.InteropServices; using System.Security.AccessControl; using System.Security.Principal; using System.Text;
 public static class Plain {
   [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct SI { public int cb; public string a, b, c; public int x, y, w, h, cx, cy, fill, flags; public short show, n; public IntPtr r, i, o, e; }
   [StructLayout(LayoutKind.Sequential)] struct PI { public IntPtr p, t; public int pid, tid; }
@@ -20,12 +20,16 @@ public static class Plain {
   [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr p, uint a, out IntPtr t);
   [DllImport("advapi32.dll", SetLastError = true)] static extern bool CreateRestrictedToken(IntPtr t, uint f, int a, IntPtr b, int c, IntPtr d, int e, IntPtr g, out IntPtr n);
   [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetTokenInformation(IntPtr t, int c, ref LABEL l, int n);
+  [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetTokenInformation(IntPtr t, int c, ref IntPtr acl, int n);
   [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool ConvertStringSidToSid(string s, out IntPtr sid);
   [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool CreateProcessAsUser(IntPtr t, string app, StringBuilder cmd, IntPtr a, IntPtr b, bool i, uint f, IntPtr env, string dir, ref SI si, out PI pi);
   static void Check(bool ok) { if (!ok) throw new Win32Exception(); }
   public static int Start(string cmd) {
     IntPtr t, n, sid; Check(OpenProcessToken(GetCurrentProcess(), 0xF01FF, out t)); Check(CreateRestrictedToken(t, 4, 0, IntPtr.Zero, 0, IntPtr.Zero, 0, IntPtr.Zero, out n));
     Check(ConvertStringSidToSid("S-1-16-8192", out sid)); LABEL l; l.sid = sid; l.attr = 0x20; Check(SetTokenInformation(n, 25, ref l, Marshal.SizeOf(typeof(LABEL)) + 12));
+    // what the program makes belongs to the user, not to the administrators' group it has no part in any more
+    RawAcl acl = new RawSecurityDescriptor("D:(A;;GA;;;" + WindowsIdentity.GetCurrent().User.Value + ")(A;;GA;;;SY)").DiscretionaryAcl; byte[] b = new byte[acl.BinaryLength]; acl.GetBinaryForm(b, 0);
+    IntPtr m = Marshal.AllocHGlobal(b.Length); Marshal.Copy(b, 0, m, b.Length); Check(SetTokenInformation(n, 6, ref m, IntPtr.Size));
     SI si = new SI(); si.cb = Marshal.SizeOf(typeof(SI)); PI pi; Check(CreateProcessAsUser(n, null, new StringBuilder(cmd), IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, null, ref si, out pi)); return pi.pid;
   }
 }
