@@ -6,6 +6,20 @@ if ($Probe) {
     $fg = Get-ForegroundInfo; Start-Sleep 2
     $s = Test-SafeToTest -MinIdleSec 1; $ok = [TP]::InputWorks()
     "RESULT $Probe | tests: $il | in front: $($fg.Exe) | input works: $ok | safe to test: $($s.Ok) $($s.Why)"
+    # ways to get a window of the tests in front of it, and to give the front back
+    if ($Probe -eq 'plain-tests_admin-window') {
+        Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern void SwitchToThisWindow(IntPtr h, bool alt);'
+        $b = [TP]::FindWindow('AutoHotkeyGUI', 'Plain'); $a = [TP]::FindWindow('AutoHotkeyGUI', 'Window with administrator rights')
+        function Say([string]$what) { Start-Sleep -Milliseconds 500; "RESULT front | $what | in front: $((Get-ForegroundInfo).Exe) $((Get-ForegroundInfo).Title) | input works: $([TP]::InputWorks())" }
+        $r = [TP]::Front($b); Say "SetForegroundWindow answers $r"
+        $r = [TP]::Front($a); Say "back: SetForegroundWindow answers $r"
+        [W.U]::SwitchToThisWindow($b, $true); Say 'SwitchToThisWindow'
+        $r = [TP]::Front($a); Say "back: SetForegroundWindow answers $r"
+        $t = Get-Screens | Where-Object Primary
+        $x = $t.Rect[0] + 400; $y = [int](($t.Work[3] + $t.Rect[3]) / 2)
+        try { Send-Tap $x $y; Say "tap on the taskbar at $x,$y" } catch { "RESULT front | tap: $_" }
+        $r = [TP]::Front($a); Say "back: SetForegroundWindow answers $r"
+    }
     exit 0
 }
 New-Item -ItemType Directory -Force $OutDir | Out-Null
