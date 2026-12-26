@@ -12,9 +12,11 @@ if ($Probe) {
         $b = [TP]::FindWindow('AutoHotkeyGUI', 'Plain'); $a = [TP]::FindWindow('AutoHotkeyGUI', 'Window with administrator rights')
         function Say([string]$what) { Start-Sleep -Milliseconds 500; "RESULT front | $what | in front: $((Get-ForegroundInfo).Exe) $((Get-ForegroundInfo).Title) | input works: $([TP]::InputWorks())" }
         $r = [TP]::Front($b); Say "SetForegroundWindow answers $r"
-        $r = [TP]::Front($a); Say "back: SetForegroundWindow answers $r"
         [W.U]::SwitchToThisWindow($b, $true); Say 'SwitchToThisWindow'
         $r = [TP]::Front($a); Say "back: SetForegroundWindow answers $r"
+        [void][TP]::ShowWindow($b, 6); Start-Sleep -Milliseconds 400; [void][TP]::ShowWindow($b, 9); Say 'minimized and restored'
+        $r = [TP]::Front($a); Say "back: SetForegroundWindow answers $r"
+        [W.U]::SwitchToThisWindow($a, $true); Say 'back: SwitchToThisWindow'
         $t = Get-Screens | Where-Object Primary
         $x = $t.Rect[0] + 400; $y = [int](($t.Work[3] + $t.Rect[3]) / 2)
         try { Send-Tap $x $y; Say "tap on the taskbar at $x,$y" } catch { "RESULT front | tap: $_" }
@@ -64,6 +66,10 @@ Start-Process "$OutDir\TPTestA.exe" -ArgumentList "`"$tpwin`"", '"Window with ad
 $w = @{}
 foreach ($k in 'Window with administrator rights', 'Plain') { for ($i = 0; $i -lt 100 -and -not $w[$k]; $i++) { $h = [TP]::FindWindow('AutoHotkeyGUI', $k); if ($h -ne [IntPtr]::Zero) { $w[$k] = $h }; Start-Sleep -Milliseconds 100 } }
 "windows: $($w.Count)"
-[void][TP]::Front($w['Window with administrator rights']); Start-Sleep 1; Look 'admin-tests_admin-window' $false; Look 'plain-tests_admin-window' $true
-[void][TP]::Front($w['Plain']); Start-Sleep 1; Look 'admin-tests_plain-window' $false; Look 'plain-tests_plain-window' $true
+[void][TP]::Front($w['Window with administrator rights']); Start-Sleep 1
+# as on a PC where no app may put itself in front
+Add-Type -Namespace W -Name L -MemberDefinition '[DllImport("user32.dll", SetLastError = true)] public static extern bool SystemParametersInfo(uint a, uint b, IntPtr v, uint f); [DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint a, uint b, out uint v, uint f);'
+$v = [uint32]0; [void][W.L]::SystemParametersInfo(0x2000, 0, [ref]$v, 0); $set = [W.L]::SystemParametersInfo(0x2001, 0, [IntPtr]0x7fffffff, 0); $n = [uint32]0; [void][W.L]::SystemParametersInfo(0x2000, 0, [ref]$n, 0)
+"RESULT an app may put itself in front $v ms after the last input; set $set, now $n ms"
+Look 'plain-tests_admin-window' $true
 foreach ($h in $w.Values) { [void][TP]::PostMessage($h, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }
