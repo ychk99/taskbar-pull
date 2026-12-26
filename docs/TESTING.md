@@ -26,7 +26,8 @@ powershell -File tests\run-ui.ps1      -AppDir dist\stage\TaskbarPull -Steps Fir
   run while nobody uses the PC:
   `tests\harness.ps1` waits until the PC has been idle for 2 minutes, is unlocked with no screen saver
   running, and has no game or full-screen app in front, and aborts a burst as soon as real input
-  arrives. A click or tap goes to a taskbar, its thumbnails, the desktop or a window of the tests, never to
+  arrives. It also waits while the window in front has more rights than the tests (an app running with
+  administrator rights, the tests without them): Windows then drops their clicks without an error. A click or tap goes to a taskbar, its thumbnails, the desktop or a window of the tests, never to
   a window of another app: what is at its place is looked up just before it, and the case fails without a
   click when it is something else. They use their own test windows (renamed
   copies of the AutoHotkey interpreter running `tests\tpwin.ahk`, so each has its own taskbar button,
@@ -207,6 +208,10 @@ app runs at normal priority in admin mode.
   the 80 with the version before the change included. The low priority is not shown to lose clicks there. The app ran
   at normal priority whether its old task or its new one started it.
 - With windows of another app covering both screens, 27 of 27, and none of the clicks, taps and keys went to them.
+- With the two screens of PC 1 and the log of the day before in place (26 Dec 2026): 27 of 27.
+- Input sent by a program without administrator rights while a window with these rights is in front: Windows drops it,
+  reports no error, and the time of the last input does not change. In the three other combinations of rights it
+  arrives. The tests recognize the first one and wait.
 
 ### The finished version, on PC 1
 
@@ -219,6 +224,8 @@ In place since 24 Dec 2026, running with administrator rights, with the settings
   5c clicked before the thumbnails were open, the test window of 5d did not open in time, and P clicked while the app
   was not running yet: the tests now wait for these. In 5e the app left no line about the second click, as
   with the clicks during a slow write above.
+- These six cases were started again on 25 Dec 2026, while an app with administrator rights was in front: Windows
+  dropped every click of the tests, so that run says nothing about Taskbar Pull.
 
 - The first window it moved, a maximized one, went from the 2560x1440 screen at 150 % to the 3840x2160 one at
   200 % in 110 ms, fully on it.
