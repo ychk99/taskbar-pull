@@ -133,6 +133,12 @@ public static class TP {
     SetCursorPos(x, y); System.Threading.Thread.Sleep(40); if (Place(x, y) == "") return false;
     var i = new INPUT[2]; i[0].type = 0; i[0].mi.dwFlags = 2; i[1].type = 0; i[1].mi.dwFlags = 4; Send(i); return true;
   }
+  // the mouse to (x, y) as a movement and not a jump: SetCursorPos sends none
+  public static void MoveTo(int x, int y) {
+    int l = GetSystemMetrics(76), t = GetSystemMetrics(77), w = GetSystemMetrics(78), h = GetSystemMetrics(79);
+    var i = new INPUT[1]; i[0].type = 0; i[0].mi.dwFlags = 0xC001;   // a place on all screens together, 65536 steps wide and high
+    i[0].mi.dx = (int)(((x - l) * 65536L + w - 1) / w); i[0].mi.dy = (int)(((y - t) * 65536L + h - 1) / h); Send(i);
+  }
   public static void Move(int dx, int dy) { var i = new INPUT[1]; i[0].type = 0; i[0].mi.dx = dx; i[0].mi.dy = dy; i[0].mi.dwFlags = 1; Send(i); }
   // Windows drops the tests' keys and clicks, without an error, while a window with administrator rights is in front and
   // the tests run without them. A mouse movement by 0 pixels shows whether input arrives
@@ -182,7 +188,9 @@ public static class TP {
   public static int[] MonRect(IntPtr hm, bool work) { var mi = new MONITORINFOEX(); mi.cb = Marshal.SizeOf(mi); GetMonitorInfo(hm, ref mi); var r = work ? mi.work : mi.rc; return new int[] { r.l, r.t, r.r, r.b }; }
   public static System.Collections.Generic.List<IntPtr> Windows(string cls, string titleStart) {
     var list = new System.Collections.Generic.List<IntPtr>();
-    EnumWindows((h, l) => { if ((cls == null || Cls(h) == cls) && (titleStart == null || Text(h).StartsWith(titleStart))) list.Add(h); return true; }, IntPtr.Zero);
+    // FindWindowEx where the class is known: EnumWindows leaves the main taskbar out while Start or Search is open
+    if (cls == null) EnumWindows((h, l) => { if (titleStart == null || Text(h).StartsWith(titleStart)) list.Add(h); return true; }, IntPtr.Zero);
+    else for (IntPtr h = FindWindowEx(IntPtr.Zero, IntPtr.Zero, cls, null); h != IntPtr.Zero; h = FindWindowEx(IntPtr.Zero, h, cls, null)) if (titleStart == null || Text(h).StartsWith(titleStart)) list.Add(h);
     return list;
   }
   // PNG of one window only (PW_RENDERFULLCONTENT), never the desktop around it
@@ -291,6 +299,10 @@ function Close-Flyout {
     $fg = Get-ForegroundInfo
     if ($fg.Exe -eq 'explorer.exe') { [TP]::Key(0x1B, $false); [TP]::Key(0x1B, $true); Start-Sleep -Milliseconds 300 }
 }
+# Start or Search left open lies over the windows and gets the tests' keys: Esc closes it
+function Close-Start {
+    for ($i = 0; $i -lt 3 -and (Get-ForegroundInfo).Exe -in 'SearchHost.exe', 'StartMenuExperienceHost.exe'; $i++) { [TP]::Key(0x1B, $false); [TP]::Key(0x1B, $true); Start-Sleep -Milliseconds 700 }
+}
 function Dump-Flyout {
     foreach ($h in Get-FlyoutWindows) {
         HLog "flyout window $([TP]::Cls($h)) '$([TP]::Text($h))' [$([TP]::Rect($h) -join ',')]"
@@ -319,11 +331,12 @@ function Send-Click([int]$x, [int]$y, [switch]$Alt) {
     }
     if (-not $done) { throw "not clicked: a window of another app came to $x,$y" }
 }
-# points the mouse at (x, y) with small movements, as a hand does: a taskbar button shows its thumbnails then, and a thumbnail its x
+# moves the mouse to (x, y) in small steps, as a hand does: a taskbar button shows its thumbnails then, and a thumbnail its x.
+# The taskbar of Windows 11 25H2 misses a mouse that jumps to a button more often than not: no thumbnail opens
 function Send-Point([int]$x, [int]$y) {
     Assert-Unused
-    [void][TP]::SetCursorPos($x - 6, $y)
-    foreach ($i in 1..6) { [TP]::Move(1, 0); Start-Sleep -Milliseconds 30 }
+    $c = [TP]::Cursor()
+    foreach ($i in 1..15) { [TP]::MoveTo($c[0] + ($x - $c[0]) * $i / 15, $c[1] + ($y - $c[1]) * $i / 15); Start-Sleep -Milliseconds 12 }
     [void][TP]::SetCursorPos($x, $y); [TP]::Move(1, 0); [TP]::Move(-1, 0)
 }
 

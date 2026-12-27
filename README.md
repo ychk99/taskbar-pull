@@ -178,6 +178,9 @@ and the official AutoHotkey 2.0.31 download, and report the false positive to yo
 - An Alt+click on an empty part of a taskbar, the Start button or a tray icon waits up to the wait time
   (8 s by default) for a window to come forward (for example via Win+number); Alt+Tab, Task View or a click
   elsewhere cancels it.
+- Windows 10 and Windows 11 25H2 close the thumbnails that opened by pointing at a taskbar button as soon as
+  you press Alt or another key. Alt+click the button itself, or use Plain click. Thumbnails that opened with
+  a click on the button of several windows are not affected.
 - The thumbnail flyout is recognised by its window class and empty title; a future Windows update
   that changes it would make thumbnail picks cancel the request (the log shows `[cancel]` lines).
 - Two identical monitors share the same name, so "only these screens" cannot tell them apart.

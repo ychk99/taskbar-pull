@@ -74,8 +74,13 @@ kind that a streaming app uses for the touches of a tablet. F1 is the first tap 
 touchscreen it has not seen yet. On Windows 10 a tap also moves the mouse pointer and makes a mouse click,
 which the app must not take for a second request.
 
-Windows 10 closes the thumbnails that opened by pointing at a button as soon as Alt is pressed, with or without
-Taskbar Pull, so there 5b, 5c and 5d click without Alt, with plain click on.
+Windows 10 and Windows 11 25H2 close the thumbnails that opened by pointing at a button as soon as Alt or another key is
+pressed (Ctrl excepted), with or without Taskbar Pull; Windows Server 2025 does not. The tests look what the PC's
+Windows does before the first of 5b, 5c and 5d. Where Alt closes the thumbnails, these cases click without Alt, with
+plain click on. The mouse goes to a button in small steps, as a hand moves it: when it jumps there, Windows 11 25H2
+often opens no thumbnail.
+
+The tests close Start or Search first when one of them is open: it lies over the windows and gets the tests' keys.
 
 .NET's UI Automation does not see the thumbnails of Windows 11, so the cases with thumbnails (5 to 5e, F5, F6)
 click them by their layout (172 px wide items centred on the button, 104 px above it, at 100 % scaling). Windows
@@ -213,6 +218,22 @@ app runs at normal priority in admin mode.
   reports no error, and the time of the last input does not change. In the three other combinations of rights it
   arrives. The tests recognize the first one and wait.
 
+### Windows 11 25H2, on GitHub's machines (27 Dec 2026)
+
+The build of Windows that PC 1 has (26200.10251), on machines with an ARM processor and a second, virtual screen: a main
+screen of 1920x1080 at 100 % and one of 3840x2160 at 200 % to its left.
+
+- Click cases, the taps included: 27 of 27.
+- Thumbnails that opened by pointing at a button are gone 0.20 to 0.24 s after Alt or an unassigned key is pressed,
+  with and without Taskbar Pull. Ctrl does not close them.
+- They open 0.4 s after the mouse reached the button in small steps, 10 of 10 times. When it jumps to the button, most
+  times none opens.
+- While Search is open, Windows leaves the main taskbar out of its list of windows (EnumWindows). The tests as they were
+  before found no main screen then and stopped, there and on PC 1.
+- The seven cases with thumbnails or the desktop in front (4c, 5 to 5e) also pass with the corrected tests on Windows
+  Server 2025 with 1920x1080 at 150 % and 3840x2160 at 200 % to its left, and on Windows Server 2022 with 1920x1080 at
+  100 % and 2560x1440 at 150 %.
+
 ### The finished version, on PC 1
 
 In place since 24 Dec 2026, running with administrator rights, with the settings it had before.
@@ -224,9 +245,9 @@ In place since 24 Dec 2026, running with administrator rights, with the settings
   5c clicked before the thumbnails were open, the test window of 5d did not open in time, and P clicked while the app
   was not running yet: the tests now wait for these. In 5e the app left no line about the second click, as
   with the clicks during a slow write above.
-- These six cases were started again on 25 Dec 2026, while an app with administrator rights was in front: Windows
-  dropped every click of the tests, so that run says nothing about Taskbar Pull.
-
+- These six cases again: on 25 Dec 2026 an app with administrator rights was in front and Windows dropped every click
+  of the tests, so that run says nothing about Taskbar Pull. On 26 Dec 2026, 4c, 5e and P pass; 5b, 5c and 5d held Alt
+  over a thumbnail that had opened by pointing, which Windows 11 25H2 then closes.
 - The first window it moved, a maximized one, went from the 2560x1440 screen at 150 % to the 3840x2160 one at
   200 % in 110 ms, fully on it.
 - Just before that, the first build had sent a maximized window to the other screen and back: on each screen it
