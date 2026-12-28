@@ -247,7 +247,9 @@ In place since 24 Dec 2026, running with administrator rights, with the settings
   with the clicks during a slow write above.
 - These six cases again: on 25 Dec 2026 an app with administrator rights was in front and Windows dropped every click
   of the tests, so that run says nothing about Taskbar Pull. On 26 Dec 2026, 4c, 5e and P pass; 5b, 5c and 5d held Alt
-  over a thumbnail that had opened by pointing, which Windows 11 25H2 then closes.
+  over a thumbnail that had opened by pointing, which Windows 11 25H2 then closes. On 27 Dec 2026, with the corrected
+  tests and a third screen connected (3200x2136 at 250 %), 5b, 5c and 5d pass. All 27 click cases have now passed on
+  PC 1: 21 of them with the version before the last corrections, these six with the finished one.
 - The first window it moved, a maximized one, went from the 2560x1440 screen at 150 % to the 3840x2160 one at
   200 % in 110 ms, fully on it.
 - Just before that, the first build had sent a maximized window to the other screen and back: on each screen it
