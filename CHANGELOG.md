@@ -2,7 +2,7 @@
 
 All notable changes to Taskbar Pull. Versions follow [Semantic Versioning](https://semver.org/).
 
-## 1.1.2 - 2026-12-24
+## 1.1.2 - 2026-12-28
 
 ### Fixed
 - A window you send to another screen and back returns to the size and place it had. Before, it
