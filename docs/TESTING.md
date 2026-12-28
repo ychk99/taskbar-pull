@@ -257,6 +257,16 @@ In place since 24 Dec 2026, running with administrator rights, with the settings
 - The log of 1.1.1 on that PC shows the fault behind A5 four times on 24 Dec, while the PC was short of memory.
   Each time the request was already over, so no click was lost.
 
+### The finished version, on PC 2
+
+In place since 28 Dec 2026, running with administrator rights, with the settings it had before. Installed and tested
+while the PC was locked.
+
+- Engine cases: 28 of 28.
+- Touch cases: 4 of 4 on both taskbars, all that can run behind the lock screen. With a copy of the tests that looks
+  behind it, 22 of 22 on both.
+- The click cases have not run there. They pass on GitHub's machines with the same two screens (above).
+
 ### A first build, on the test PCs
 
 This build had the same size and place after a round trip, but not yet the corrections for snapped windows, windows
