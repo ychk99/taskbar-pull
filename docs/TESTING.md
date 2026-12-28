@@ -265,6 +265,10 @@ while the PC was locked.
 - Engine cases: 28 of 28.
 - Touch cases: 4 of 4 on both taskbars, all that can run behind the lock screen. With a copy of the tests that looks
   behind it, 22 of 22 on both.
+- Everyday use with the mouse, 28 Dec 2026, 09:27 to 12:31, from the app's log: 134 clicks on the taskbars, their
+  thumbnails and flyouts. Eight windows came over from the other screen, two of them the active window, all fully on the
+  clicked one; each move took 63 to 234 ms. 79 windows were on the clicked screen already. 14 requests ended without a
+  window, almost all of them clicks on the clock, on notifications or on hidden icons. No error line.
 - The click cases have not run there. They pass on GitHub's machines with the same two screens (above).
 
 ### A first build, on the test PCs
